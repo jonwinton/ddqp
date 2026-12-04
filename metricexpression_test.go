@@ -38,6 +38,12 @@ func Test_MetricExpressionCanParse(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "bare tags",
+			query:    "sum:app.errors{!c} / sum:app.requests{c}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "metric names and tag values starting with rem",
 			query:    "sum:remote.cpu{method:removeitem} / sum:remote.memory{*}",
 			wantErr:  false,

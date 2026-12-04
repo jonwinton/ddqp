@@ -291,6 +291,24 @@ func Test_MetricQuery(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "bare tag",
+			query:    "sum:app.requests{c}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "template variable as a bare tag",
+			query:    "sum:app.requests{$env,result:success}.as_rate()",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "negated bare tag with other filters and grouping",
+			query:    "sum:app.requests{env:prod, !c} by {host}.as_count()",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "function name and tag value starting with rem",
 			query:    "remainder(sum:app.requests{method:Remove-item}, 60)",
 			wantErr:  false,

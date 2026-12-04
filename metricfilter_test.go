@@ -404,6 +404,55 @@ func Test_MetricMonitorFilter(t *testing.T) {
 			wantErr:   false,
 			printAST:  false,
 		},
+		{
+			name:     "test template variable as a bare tag",
+			query:    "$env, a:b, !$region.value",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "test bare tag",
+			query:    "c",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "test negated bare tag",
+			query:    "!c",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "test comma separated bare tags",
+			query:    "c, !d, e",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "test bare tags mixed with key value filters and AND OR",
+			query:    "env:prod AND c AND (!d OR e:f)",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "test bare tag followed by AND NOT",
+			query:    "c AND NOT d:e",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:      "test lowercase bare tag operators",
+			query:     "c and !d or e",
+			wantQuery: "c AND !d OR e",
+			wantErr:   false,
+			printAST:  false,
+		},
+		{
+			name:     "test bare tag next to an IN filter",
+			query:    "c AND env IN (prod, staging) AND d",
+			wantErr:  false,
+			printAST: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -454,6 +503,37 @@ func Test_MetricFilter_ColonInValue(t *testing.T) {
 			assert.Equal(t, tt.wantValue, *ast.Left.SimpleFilter.FilterValue.SimpleValue.Identifier)
 		})
 	}
+}
+
+func Test_MetricFilter_BareTag(t *testing.T) {
+	parser := newMetricFilterParser()
+
+	t.Run("bare tag", func(t *testing.T) {
+		ast, err := parser.ParseString("", "c")
+		require.NoError(t, err)
+		require.NotNil(t, ast.Left.BareTag)
+		assert.Nil(t, ast.Left.SimpleFilter)
+		assert.Equal(t, "c", ast.Left.BareTag.Key)
+		assert.False(t, ast.Left.BareTag.Negative)
+	})
+
+	t.Run("negated bare tag after a key value filter", func(t *testing.T) {
+		ast, err := parser.ParseString("", "a:b, !c")
+		require.NoError(t, err)
+		require.NotNil(t, ast.Left.SimpleFilter)
+		require.Len(t, ast.Parameters, 2)
+		assert.NotNil(t, ast.Parameters[0].Separator)
+		require.NotNil(t, ast.Parameters[1].BareTag)
+		assert.Equal(t, "c", ast.Parameters[1].BareTag.Key)
+		assert.True(t, ast.Parameters[1].BareTag.Negative)
+	})
+
+	t.Run("a tag followed by a value is not a bare tag", func(t *testing.T) {
+		ast, err := parser.ParseString("", "c:d")
+		require.NoError(t, err)
+		assert.Nil(t, ast.Left.BareTag)
+		assert.NotNil(t, ast.Left.SimpleFilter)
+	})
 }
 
 // Words such as "or" that touch a colon belong to the value. The same words set
@@ -527,6 +607,41 @@ func Test_MetricFilter_OperatorWordInValue(t *testing.T) {
 			ast, err := parseFilter(tt.query)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, ast.String())
+		})
+	}
+}
+
+// Neighbouring filters with no separator are printed apart so that the output
+// parses back to the same filters.
+func Test_MetricFilter_AdjacentFilters(t *testing.T) {
+	parseFilter := func(filter string) (*MetricFilter, error) {
+		q, err := NewMetricQueryParser().Parse("sum:app.requests{" + filter + "}")
+		if err != nil {
+			return nil, err
+		}
+		return q.Query.Filters, nil
+	}
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{"a value and a bare tag", "x:a b", "x:a b"},
+		{"a value and a negated bare tag", "x:a !b", "x:a !b"},
+		{"two key value filters", "x:a y:b", "x:a y:b"},
+		{"before an operator", "a:b c AND d", "a:b c AND d"},
+		{"in a group", "(x:a b)", "(x:a b)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parseFilter(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+
+			again, err := parseFilter(ast.String())
+			require.NoError(t, err)
+			assert.Equal(t, ast.String(), again.String())
 		})
 	}
 }

@@ -15,19 +15,30 @@ type MetricFilter struct {
 }
 
 func (mf *MetricFilter) String() string {
-	params := []string{
-		mf.Left.String(),
-	}
-	for _, v := range mf.Parameters {
-		params = append(params, v.String())
-	}
-
-	return strings.Join(params, "")
+	return joinParams(append([]*Param{mf.Left}, mf.Parameters...))
 }
 
+// joinParams prints params in order. Two neighbouring params with no separator
+// between them, such as "x:a" and "b" in "x:a b", are kept apart by a space so
+// that they do not merge into one value when the output is parsed again.
+func joinParams(params []*Param) string {
+	var sb strings.Builder
+	for i, p := range params {
+		if i > 0 && p.Separator == nil && params[i-1].Separator == nil {
+			sb.WriteString(" ")
+		}
+		sb.WriteString(p.String())
+	}
+
+	return sb.String()
+}
+
+// Param is one element of a filter. Code that walks the AST must handle every
+// variant, including BareTag.
 type Param struct {
 	GroupedFilter *GroupedFilter        ` "(" @@ ")"`
 	Separator     *FilterValueSeparator `| @@`
+	BareTag       *BareTag              `| (?= "!"? (Ident | FilterIdent) ( "," | "}" | ")" | "AND":Ident | "OR":Ident | "and":Ident | "or":Ident | EOF )) @@`
 	SimpleFilter  *SimpleFilter         `| @@`
 	Asterisk      bool                  `| @"*"`
 }
@@ -41,11 +52,30 @@ func (p *Param) String() string {
 		return p.GroupedFilter.String()
 	}
 
+	if p.BareTag != nil {
+		return p.BareTag.String()
+	}
+
 	if p.Asterisk {
 		return "*"
 	}
 
 	return p.SimpleFilter.String()
+}
+
+// BareTag is a tag with no value, such as "c" or "!c" in {c, !d}. A template
+// variable such as "$env" is also a bare tag.
+type BareTag struct {
+	Negative bool   `@"!"?`
+	Key      string `@(Ident | FilterIdent)`
+}
+
+func (bt *BareTag) String() string {
+	if bt.Negative {
+		return fmt.Sprintf("!%s", bt.Key)
+	}
+
+	return bt.Key
 }
 
 type SimpleFilter struct {
@@ -71,12 +101,7 @@ type GroupedFilter struct {
 }
 
 func (gf *GroupedFilter) String() string {
-	params := []string{}
-	for _, v := range gf.Parameters {
-		params = append(params, v.String())
-	}
-
-	return fmt.Sprintf("(%s)", strings.Join(params, ""))
+	return fmt.Sprintf("(%s)", joinParams(gf.Parameters))
 }
 
 type FilterSeparator struct {
