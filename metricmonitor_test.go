@@ -76,13 +76,36 @@ func Test_MetricMonitor(t *testing.T) {
 			wantErr:  false,
 			printAST: false,
 		},
+		{
+			name:  "test greater than or equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} >= 1",
+		},
+		{
+			name:  "test less than or equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} by {host} <= 2.5",
+		},
+		{
+			name:  "test equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} == 0",
+		},
+		{
+			name:  "test not equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} != 0",
+		},
+		{
+			name:    "test invalid comparator",
+			query:   "avg(last_5m):sum:app.requests{*} => 1",
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ast, err := parser.Parse(tt.query)
-			if (err != nil) != tt.wantErr {
-				require.NoError(t, err)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
 			}
+			require.NoError(t, err)
 
 			if tt.printAST {
 				repr.Println(ast)

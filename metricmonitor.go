@@ -14,7 +14,7 @@ type MetricMonitor struct {
 	Aggregation      string       `@Ident`
 	EvaluationWindow string       `"(" @Ident ")" ":"`
 	MetricQuery      *MetricQuery `@@`
-	Comparator       string       `@( ">" | ">" "=" | "<" | "<" "=" )`
+	Comparator       string       `@( ">" "=" | ">" | "<" "=" | "<" | "=" "=" | "!" "=" )`
 	Threshold        float64      `@(Ident)`
 }
 
