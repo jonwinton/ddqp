@@ -32,6 +32,12 @@ func Test_MetricExpressionCanParse(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "metric names and tag values starting with rem",
+			query:    "sum:remote.cpu{method:removeitem} / sum:remote.memory{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "subtraction",
 			query:    "sum:metric.name{foo:bar} - sum:metric.name_two{foo:bar} - 0.1",
 			wantErr:  false,

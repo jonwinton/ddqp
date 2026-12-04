@@ -70,6 +70,12 @@ func Test_MetricMonitor(t *testing.T) {
 			wantErr:  false,
 			printAST: false,
 		},
+		{
+			name:     "test metric name and tag value starting with rem",
+			query:    "avg(last_5m):sum:remote.cpu{method:removeitem} by {host} > 1",
+			wantErr:  false,
+			printAST: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

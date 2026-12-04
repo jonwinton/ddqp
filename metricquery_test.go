@@ -230,6 +230,24 @@ func Test_MetricQuery(t *testing.T) {
 			wantErr:  false,
 			printAST: false,
 		},
+		{
+			name:     "metric name starting with rem",
+			query:    "sum:remote.cpu{host:web-1}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "filter key, value and grouping starting with rem",
+			query:    "sum:app.requests{remote:true,method:removeitem} by {remote_host}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function name and tag value starting with rem",
+			query:    "remainder(sum:app.requests{method:Remove-item}, 60)",
+			wantErr:  false,
+			printAST: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

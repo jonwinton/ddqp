@@ -7,7 +7,6 @@ import (
 // This is the primary lexer for all parsers
 // nolint:govet
 var lex = lexer.MustSimple([]lexer.SimpleRule{
-	{"Comment", `(?i)rem[^\n]*`},
 	{"String", `"(\\"|[^"])*"|'[^']*'`},
 	{"SpaceAggregatorCondition", `v: v[<>=]*([0-9]*[.])?[0-9]+`},
 	{"ComparisonOperator", `:>[=]?|:<[=]?|:~`},
