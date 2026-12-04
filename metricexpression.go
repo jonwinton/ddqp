@@ -28,7 +28,7 @@ type ExprValue struct {
 	Subexpression         *MetricExpression            `  "(" @@ ")"`
 	ExprAggregatorFuction *ExpressionAggregatorFuction `| @@`
 	MetricQuery           *MetricQuery                 `| @@`
-	Number                *float64                     `| @Ident`
+	Number                *float64                     `| @(Ident | Float)`
 }
 
 func (expr *ExprValue) GetQueries() []string {

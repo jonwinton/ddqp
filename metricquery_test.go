@@ -243,6 +243,12 @@ func Test_MetricQuery(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "negative argument after a closing paren and comma",
+			query:    "clamp_min(sum:app.requests{*}.as_count(), -5)",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "function name and tag value starting with rem",
 			query:    "remainder(sum:app.requests{method:Remove-item}, 60)",
 			wantErr:  false,

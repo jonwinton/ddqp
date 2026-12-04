@@ -238,3 +238,76 @@ func Test_MetricExpressionFormula(t *testing.T) {
 		})
 	}
 }
+
+func Test_MetricExpression_OperatorGluedToOperand(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "multiply by a number after a group",
+			query: "(sum:app.errors{*} / sum:app.requests{*}) *100",
+			want:  "(sum:app.errors{*} / sum:app.requests{*}) * 100",
+		},
+		{
+			name:  "multiply by a number with no space after a group",
+			query: "(sum:app.errors{*} / sum:app.requests{*})*100",
+			want:  "(sum:app.errors{*} / sum:app.requests{*}) * 100",
+		},
+		{
+			name:  "add a number after a group",
+			query: "(sum:app.errors{*}) +1",
+			want:  "(sum:app.errors{*}) + 1",
+		},
+		{
+			name:  "subtract a number after a group",
+			query: "(sum:app.errors{*}) -1",
+			want:  "(sum:app.errors{*}) - 1",
+		},
+		{
+			name:  "divide by a query after a group",
+			query: "(sum:app.errors{*})/sum:app.requests{*}",
+			want:  "(sum:app.errors{*}) / sum:app.requests{*}",
+		},
+		{
+			name:  "divide by a query after a filter",
+			query: "sum:app.errors{*}/sum:app.requests{*}",
+			want:  "sum:app.errors{*} / sum:app.requests{*}",
+		},
+		{
+			name:  "operator after a function call",
+			query: "sum:app.errors{*}.as_count()/sum:app.requests{*}.as_count()",
+			want:  "sum:app.errors{*}.as_count() / sum:app.requests{*}.as_count()",
+		},
+		{
+			name:  "subtract a query after a group",
+			query: "(sum:app.errors{*})-sum:app.requests{*}",
+			want:  "(sum:app.errors{*}) - sum:app.requests{*}",
+		},
+		{
+			name:  "add a leading-dot decimal after a group",
+			query: "(sum:app.requests{*})+.5",
+			want:  "(sum:app.requests{*}) + 0.5",
+		},
+		{
+			name:  "add a spaced leading-dot decimal after a group",
+			query: "(sum:app.requests{*}) + .5",
+			want:  "(sum:app.requests{*}) + 0.5",
+		},
+		{
+			name:  "operator after nested groups",
+			query: "((sum:app.errors{*}))*2",
+			want:  "((sum:app.errors{*})) * 2",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parser.Parse(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+		})
+	}
+}
