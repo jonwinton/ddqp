@@ -273,6 +273,24 @@ func Test_MetricQuery(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "tag value with a double colon",
+			query:    "sum:app.requests{step:job::retry} by {step}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag value that is a url",
+			query:    "sum:app.requests{url:https://example.com/a,env:prod}.as_count()",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag values with colons in lists and groups",
+			query:    "sum:app.requests{queue IN (jobs:high, jobs:low::retry) AND region:(us:east OR us:west)}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "function name and tag value starting with rem",
 			query:    "remainder(sum:app.requests{method:Remove-item}, 60)",
 			wantErr:  false,

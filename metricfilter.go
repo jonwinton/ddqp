@@ -167,13 +167,16 @@ func (fv *FilterValue) String() string {
 	return fv.SimpleValue.String()
 }
 
+// Value is a single filter value. A value may contain colons, as in
+// "prefix:or", "https://example.com/x" and "::1". Identifier and Wildcard share
+// the same colon rules, so keep them in sync.
 type Value struct {
 	Separator  *FilterValueSeparator ` @@`
 	Boolean    *Bool                 `|  @("true"|"false")`
-	Identifier *string               `| "!"? @Ident ( @"." @Ident )*`
+	Identifier *string               `| "!"? ( @(Ident | ColonWord) | @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord) )? ) ( @"." @Ident | @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord) )? )*`
 	Str        *string               `| @(String)`
 	Number     *float64              `| @(Float|Int)`
-	Wildcard   *string               `| @(FilterIdent|'*')`
+	Wildcard   *string               `| @(FilterIdent|'*') ( @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord) )? )*`
 }
 
 func (v *Value) String() string {
@@ -202,12 +205,12 @@ func (v *Value) String() string {
 
 type FilterValueSeparator struct {
 	Comma  bool ` @","`
-	AndNot bool `| @("AND" "NOT" | "and" "not")`
-	And    bool `| @("AND" | "and")`
-	OrNot  bool `| @("OR" "NOT" | "or" "not")`
-	Or     bool `| @("OR" | "or")`
-	In     bool `| @("IN" | "in")`
-	Not    bool `| @("NOT" | "not")`
+	AndNot bool `| @("AND":Ident "NOT":Ident | "and":Ident "not":Ident)`
+	And    bool `| @("AND":Ident | "and":Ident)`
+	OrNot  bool `| @("OR":Ident "NOT":Ident | "or":Ident "not":Ident)`
+	Or     bool `| @("OR":Ident | "or":Ident)`
+	In     bool `| @("IN":Ident | "in":Ident)`
+	Not    bool `| @("NOT":Ident | "not":Ident)`
 }
 
 func (fvs *FilterValueSeparator) String() string {
