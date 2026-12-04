@@ -29,7 +29,6 @@ func NewMetricMonitorParser() *MetricMonitorParser {
 	mmp := &MetricMonitorParser{
 		parser: participle.MustBuild[MetricMonitor](
 			participle.Lexer(lex),
-			participle.Unquote("String"),
 		),
 	}
 

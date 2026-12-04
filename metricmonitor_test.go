@@ -93,6 +93,18 @@ func Test_MetricMonitor(t *testing.T) {
 			query: "avg(last_5m):sum:app.requests{*} != 0",
 		},
 		{
+			name:  "test anomalies with a quoted positional argument (parser-only, abbreviated)",
+			query: "avg(last_5m):anomalies(avg:app.requests{*}, 'basic', 2) > 1",
+		},
+		{
+			name:  "test anomalies with quoted keyword arguments",
+			query: "avg(last_1h):anomalies(avg:app.requests{*}, 'agile', 2, direction='both', interval=60, alert_window='last_15m', count_default_zero='true') >= 1",
+		},
+		{
+			name:  "test double-quoted filter value",
+			query: `avg(last_5m):sum:app.requests{path:"/a b"} > 1`,
+		},
+		{
 			name:    "test invalid comparator",
 			query:   "avg(last_5m):sum:app.requests{*} => 1",
 			wantErr: true,
@@ -114,6 +126,11 @@ func Test_MetricMonitor(t *testing.T) {
 			// test re-stringification
 			restring := ast.String()
 			require.Equal(t, tt.query, restring)
+
+			// the printed query must parse back to the same AST
+			reparsed, err := parser.Parse(restring)
+			require.NoError(t, err)
+			require.Equal(t, ast, reparsed)
 		})
 	}
 }
