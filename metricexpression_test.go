@@ -311,3 +311,51 @@ func Test_MetricExpression_OperatorGluedToOperand(t *testing.T) {
 		})
 	}
 }
+
+func Test_MetricExpression_CountCondition(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "condition as the numerator",
+			query: "count(v: v<5):app.latency{*} / count:app.latency{*}",
+			want:  "count(v: v<5):app.latency{*} / count:app.latency{*}",
+		},
+		{
+			name:  "condition as the denominator",
+			query: "count:app.latency{*} / count(v: v>=1.5):app.latency{*}",
+			want:  "count:app.latency{*} / count(v: v>=1.5):app.latency{*}",
+		},
+		{
+			name:  "condition without spaces",
+			query: "count(v:v<5):app.latency{*} / count:app.latency{*}",
+			want:  "count(v:v<5):app.latency{*} / count:app.latency{*}",
+		},
+		{
+			name:  "condition inside a group",
+			query: "(count(v: v<5):app.latency{env:prod}) * 100",
+			want:  "(count(v: v<5):app.latency{env:prod}) * 100",
+		},
+		{
+			name:  "condition inside an expression function",
+			query: "default_zero(count(v: v<5):app.latency{*}) / count:app.latency{*}",
+			want:  "default_zero(count(v: v<5):app.latency{*}) / count:app.latency{*}",
+		},
+		{
+			name:  "aggregator function still takes an expression body",
+			query: "default_zero(sum:app.a{*}) / count:app.latency{*}",
+			want:  "default_zero(sum:app.a{*}) / count:app.latency{*}",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parser.Parse(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+		})
+	}
+}

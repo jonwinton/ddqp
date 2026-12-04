@@ -99,6 +99,30 @@ func Test_MetricQuery(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "count condition without spaces",
+			query:    "count(v:v<5):app.latency{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "count condition with spaces around the operator",
+			query:    "count(v: v <= 5):app.latency{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "count condition with a negative threshold",
+			query:    "count(v: v>-1.5):app.latency{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag key v with a value starting with v is not a count condition",
+			query:    "sum:app.requests{v:v2}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "function with no args",
 			query:    "sum:system.cpu.user{*}.as_rate()",
 			wantErr:  false,

@@ -11,7 +11,7 @@ import (
 func lexRules(afterOperand, afterClose lexer.Action) []lexer.Rule {
 	return []lexer.Rule{
 		{Name: "String", Pattern: `"(\\"|[^"])*"|'[^']*'`, Action: afterOperand},
-		{Name: "SpaceAggregatorCondition", Pattern: `v: v[<>=]*([0-9]*[.])?[0-9]+`, Action: afterOperand},
+		{Name: "SpaceAggregatorCondition", Pattern: `v:[ \t]*v[ \t]*[<>=]+[ \t]*-?([0-9]*[.])?[0-9]+`, Action: afterOperand},
 		{Name: "ComparisonOperator", Pattern: `:>[=]?|:<[=]?|:~`, Action: afterOperand},
 		{Name: "Ident", Pattern: `[a-zA-Z0-9_][\w\d\-\*\./]*`, Action: afterOperand},
 		{Name: "FilterIdent", Pattern: `[*/$-][\w\d*\-\.\/]+`, Action: afterOperand},

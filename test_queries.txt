@@ -149,4 +149,5 @@ max:pubsub.subscription.oldest_unacked_message_age{subscription:generic-sub, pro
 moving_rollup(avg:trace.request.hits{env:dev,region:region-2,service:svc-q}.as_count(), 3600, 'max')
 
 # Bare tags, count conditions, keyword arguments and colons in values (generic)
+sum(v:v<5):app.requests{*}
 (sum:app.requests{*}) + 0.5

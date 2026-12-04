@@ -26,7 +26,7 @@ func (o *Operator) Capture(s []string) error {
 
 type ExprValue struct {
 	Subexpression         *MetricExpression            `  "(" @@ ")"`
-	ExprAggregatorFuction *ExpressionAggregatorFuction `| @@`
+	ExprAggregatorFuction *ExpressionAggregatorFuction `| (?! Ident "(" SpaceAggregatorCondition) @@`
 	MetricQuery           *MetricQuery                 `| @@`
 	Number                *float64                     `| @(Ident | Float)`
 }
