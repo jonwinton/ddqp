@@ -151,6 +151,7 @@ moving_rollup(avg:trace.request.hits{env:dev,region:region-2,service:svc-q}.as_c
 # Bare tags, count conditions, keyword arguments and colons in values (generic)
 sum:app.requests{c, !d}
 sum(v:v<5):app.requests{*}
+anomalies(avg:app.requests{*}, 'basic', 2, direction='both')
 sum:app.requests{state:prefix:or}
 sum:app.requests{addr:::1}
 (sum:app.requests{*}) + 0.5

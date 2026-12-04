@@ -18,7 +18,34 @@ type AggregatorFuction struct {
 	Pos  lexer.Position
 	Name string       `parser:"@Ident '('"`
 	Body *MetricQuery `parser:"@@"` // Query or AggregatorFuction
-	Args []*Value     `parser:"( ',' @@ )* ')'"`
+	Args []*Value     `parser:"( ',' (?! Ident '=') @@ )*"`
+	// KwArgs are the keyword arguments, such as direction='both', which follow the positional Args.
+	KwArgs []*KeywordArg `parser:"( ',' @@ )* ')'"`
+}
+
+// KeywordArg is a named function argument, such as direction='both'.
+type KeywordArg struct {
+	Name  string `parser:"@Ident '='"`
+	Value *Value `parser:"@@"`
+}
+
+func (k *KeywordArg) String() string {
+	return fmt.Sprintf("%s=%s", k.Name, k.Value.String())
+}
+
+// argTail renders ", arg1, arg2, key=value" for a function call's arguments after its body.
+func argTail(args []*Value, kwArgs []*KeywordArg) string {
+	parts := []string{}
+	for _, v := range args {
+		parts = append(parts, v.String())
+	}
+	for _, kw := range kwArgs {
+		parts = append(parts, kw.String())
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return ", " + strings.Join(parts, ", ")
 }
 
 func (mq *MetricQuery) String() string {
@@ -30,15 +57,7 @@ func (mq *MetricQuery) String() string {
 
 // String prints wrapper(body, arg1, arg2, ...), allowing nested wrappers as body.
 func (w *AggregatorFuction) String() string {
-	args := []string{}
-	for _, v := range w.Args {
-		args = append(args, v.String())
-	}
-	argTail := ""
-	if len(args) > 0 {
-		argTail = ", " + strings.Join(args, ", ")
-	}
-	return fmt.Sprintf("%s(%s%s)", w.Name, w.Body.String(), argTail)
+	return fmt.Sprintf("%s(%s%s)", w.Name, w.Body.String(), argTail(w.Args, w.KwArgs))
 }
 
 type Query struct {

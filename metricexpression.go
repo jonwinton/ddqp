@@ -93,7 +93,9 @@ type ExpressionAggregatorFuction struct {
 
 	Name string             `parser:"@Ident '('"`
 	Body *GroupedExpression `parser:"@@"`
-	Args []*Value           `parser:"( ',' @@ )* ')'"`
+	Args []*Value           `parser:"( ',' (?! Ident '=') @@ )*"`
+	// KwArgs are the keyword arguments, such as direction='both', which follow the positional Args.
+	KwArgs []*KeywordArg `parser:"( ',' @@ )* ')'"`
 }
 
 type GroupedExpression struct {
@@ -191,15 +193,7 @@ func (me *MetricExpression) String() string {
 }
 
 func (me *ExpressionAggregatorFuction) String() string {
-	args := []string{}
-	for _, v := range me.Args {
-		args = append(args, v.String())
-	}
-	argTail := ""
-	if len(args) > 0 {
-		argTail = ", " + strings.Join(args, ", ")
-	}
-	return fmt.Sprintf("%s(%s%s)", me.Name, me.Body.String(), argTail)
+	return fmt.Sprintf("%s(%s%s)", me.Name, me.Body.String(), argTail(me.Args, me.KwArgs))
 }
 
 func (ge *GroupedExpression) String() string {

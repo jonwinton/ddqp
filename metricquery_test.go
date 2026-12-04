@@ -309,6 +309,30 @@ func Test_MetricQuery(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "function with keyword arguments",
+			query:    "anomalies(avg:app.requests{*}, 'agile', 2, direction='both', alert_window='last_15m')",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function with keyword arguments of several types",
+			query:    "anomalies(avg:app.requests{env:prod} by {host}.as_count(), 'basic', 2, interval=60, count_default_zero=true, timezone='utc')",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function with only keyword arguments after the body",
+			query:    "forecast(avg:app.requests{*}, history='1w', model=default)",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "nested functions with keyword arguments",
+			query:    "default_zero(anomalies(avg:app.requests{*}, 'basic', 2, direction='both'))",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "function name and tag value starting with rem",
 			query:    "remainder(sum:app.requests{method:Remove-item}, 60)",
 			wantErr:  false,
@@ -334,4 +358,23 @@ func Test_MetricQuery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_MetricQuery_KeywordArgs(t *testing.T) {
+	parser := NewMetricQueryParser()
+
+	ast, err := parser.Parse("anomalies(avg:app.requests{*}, 'agile', 2, direction='both', alert_window='last_15m')")
+	require.NoError(t, err)
+	require.NotNil(t, ast.AggregatorFuction)
+
+	fn := ast.AggregatorFuction
+	assert.Equal(t, "anomalies", fn.Name)
+	require.Len(t, fn.Args, 2)
+	assert.Equal(t, "'agile'", fn.Args[0].String())
+	assert.Equal(t, "2", fn.Args[1].String())
+	require.Len(t, fn.KwArgs, 2)
+	assert.Equal(t, "direction", fn.KwArgs[0].Name)
+	assert.Equal(t, "'both'", fn.KwArgs[0].Value.String())
+	assert.Equal(t, "alert_window", fn.KwArgs[1].Name)
+	assert.Equal(t, "'last_15m'", fn.KwArgs[1].Value.String())
 }

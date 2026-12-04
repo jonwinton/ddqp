@@ -44,6 +44,12 @@ func Test_MetricExpressionCanParse(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "function with keyword arguments",
+			query:    "anomalies(avg:app.requests{*}, basic, 2, direction=both, interval=60) / sum:app.requests{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "metric names and tag values starting with rem",
 			query:    "sum:remote.cpu{method:removeitem} / sum:remote.memory{*}",
 			wantErr:  false,
@@ -370,4 +376,20 @@ func Test_MetricExpression_CountCondition(t *testing.T) {
 			assert.Equal(t, tt.want, ast.String())
 		})
 	}
+}
+
+func Test_MetricExpression_KeywordArgs(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	query := "default_zero(anomalies(avg:app.requests{*}, 'basic', 2, direction='both') + sum:app.errors{*}, 0, window=5)"
+	ast, err := parser.Parse(query)
+	require.NoError(t, err)
+	assert.Equal(t, query, ast.String())
+
+	fn := ast.GroupedExpression.Left.Left.Base.ExprAggregatorFuction
+	require.NotNil(t, fn)
+	require.Len(t, fn.Args, 1)
+	require.Len(t, fn.KwArgs, 1)
+	assert.Equal(t, "window", fn.KwArgs[0].Name)
+	assert.Equal(t, "5", fn.KwArgs[0].Value.String())
 }
