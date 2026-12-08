@@ -94,8 +94,10 @@ type MetricExpression struct {
 type ExpressionAggregatorFuction struct {
 	Pos lexer.Position
 
-	Name string             `parser:"@Ident '('"`
-	Body *GroupedExpression `parser:"@@"`
+	Name string `parser:"@Ident '('"`
+	// Body is the first argument, nil for a call with no arguments. Every later
+	// argument needs a Body before it, so "fn(,1)" is not a call.
+	Body *GroupedExpression `parser:"( @@"`
 	// Args are the literal arguments right after Body. The first argument that
 	// is not a literal ends them.
 	Args []*Value `parser:"( ',' (?! Ident '=') (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@ )*"`
@@ -103,7 +105,7 @@ type ExpressionAggregatorFuction struct {
 	// literal, such as the second query of max(a{*}, b{*}), in order.
 	More []*FunctionArg `parser:"( ',' (?! Ident '=') @@ )*"`
 	// KwArgs are the keyword arguments, such as direction='both', which follow the positional arguments.
-	KwArgs []*KeywordArg `parser:"( ',' @@ )* ')'"`
+	KwArgs []*KeywordArg `parser:"( ',' @@ )* )? ')'"`
 }
 
 // FunctionArg is a positional argument of an ExpressionAggregatorFuction after
@@ -238,7 +240,10 @@ func (me *MetricExpression) String() string {
 }
 
 func (me *ExpressionAggregatorFuction) String() string {
-	parts := []string{me.Body.String()}
+	parts := []string{}
+	if me.Body != nil {
+		parts = append(parts, me.Body.String())
+	}
 	for _, v := range me.Args {
 		parts = append(parts, v.String())
 	}

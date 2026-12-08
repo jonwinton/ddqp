@@ -668,3 +668,28 @@ func Test_MetricExpression_ExpressionArguments(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func Test_MetricExpression_EmptyArguments(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	ast, err := parser.Parse("(time() - max:app.a{*}) / 60")
+	require.NoError(t, err)
+	assert.Equal(t, "(time() - max:app.a{*}) / 60", ast.String())
+
+	call := ast.GroupedExpression.Left.Left.Base.Subexpression.GroupedExpression.Left.Left.Base.ExprAggregatorFuction
+	require.NotNil(t, call)
+	assert.Equal(t, "time", call.Name)
+	assert.Nil(t, call.Body)
+
+	_, err = parser.Parse("max(sum:app.a{*}")
+	require.Error(t, err)
+
+	// An argument after a missing first argument is not a call.
+	for _, q := range []string{"fn(,1)", "fn(, a{*})", "fn(,)", "fn(,'p99')", "fn(,x='1')"} {
+		_, err = parser.Parse(q)
+		require.Error(t, err, q)
+	}
+	ast, err = parser.Parse("fn(a{*}, 1)")
+	require.NoError(t, err)
+	assert.Equal(t, "fn(a{*}, 1)", ast.String())
+}
