@@ -170,3 +170,7 @@ sum:app.requests{k:.*, !z:.hidden}
 sum:app.requests{country:in}
 sum:app.requests{k:not, x:or}
 sum:app.requests{k:and, x:in AND y:z}
+
+# IN as an item of an IN list
+sum:app.requests{c IN (au, gb, in)}
+sum:app.requests{c NOT IN (ad, ae, in, is)}

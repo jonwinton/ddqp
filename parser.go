@@ -125,11 +125,20 @@ type colonWordLexer struct {
 	// every open "(" is a group.
 	keyPos, keyCand, prevColonPlain, afterIn bool
 	lists                                    []bool
+	// inLists is parallel to lists: true when that "(" or any enclosing one
+	// opened the list of an IN, whose items are values, never operators.
+	inLists []bool
 }
 
 // inList reports whether the lexer is inside the parentheses of an IN list.
 func (l *colonWordLexer) inList() bool {
 	return len(l.lists) > 0 && l.lists[len(l.lists)-1]
+}
+
+// inInList reports whether the lexer is inside the parentheses of an IN list,
+// as in "k IN (a, b)", but not of a value list such as "k:(a OR b)".
+func (l *colonWordLexer) inInList() bool {
+	return len(l.inLists) > 0 && l.inLists[len(l.inLists)-1]
 }
 
 var operatorWords = map[string]bool{"AND": true, "OR": true, "and": true, "or": true}
@@ -143,17 +152,19 @@ func (l *colonWordLexer) track(tok lexer.Token, touchesColon bool) {
 	isWord := tok.Type == l.ident && !touchesColon
 	switch {
 	case tok.Type == l.punct && tok.Value == "{":
-		l.keyPos, l.lists = true, nil
+		l.keyPos, l.lists, l.inLists = true, nil, nil
 	case tok.Type == l.closeTok && tok.Value == "}":
-		l.keyPos, l.lists = false, nil
+		l.keyPos, l.lists, l.inLists = false, nil, nil
 	case tok.Type == l.punct && tok.Value == "(":
 		// A "(" after an IN or after a value opens a list, as in "k:IN (a:x)",
 		// not a group.
+		l.inLists = append(l.inLists, l.inInList() || wasIn)
 		l.lists = append(l.lists, l.inList() || wasIn || !l.keyPos)
 		l.keyPos = !l.inList()
 	case tok.Type == l.closeTok && tok.Value == ")":
 		if len(l.lists) > 0 {
 			l.lists = l.lists[:len(l.lists)-1]
+			l.inLists = l.inLists[:len(l.inLists)-1]
 		}
 		l.keyPos = false
 	case tok.Type == l.punct && tok.Value == ",":
@@ -203,6 +214,10 @@ func (l *colonWordLexer) Next() (lexer.Token, error) {
 		return tok, err
 	}
 	touchesColon := l.prevColon && tok.Pos.Offset == l.prevColonEnd
+	if tok.Type == l.ident && !touchesColon && l.inInList() && (tok.Value == "IN" || tok.Value == "in") {
+		// "in" in "c IN (au, in)" is a value, not the operator.
+		tok.Type = l.colonWord
+	}
 	plainValue := touchesColon && l.prevColonPlain
 	l.prevColon = false
 	l.track(tok, touchesColon)

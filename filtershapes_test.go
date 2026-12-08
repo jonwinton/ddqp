@@ -474,3 +474,40 @@ func Test_Filter_TemplateVariable(t *testing.T) {
 		},
 	})
 }
+
+func inList(values ...string) *FilterValue {
+	list := []*Value{}
+	for i, v := range values {
+		if i > 0 {
+			list = append(list, &Value{Separator: &FilterValueSeparator{Comma: true}})
+		}
+		list = append(list, &Value{Identifier: ptr(v)})
+	}
+	return &FilterValue{ListValue: list}
+}
+
+func Test_Filter_InAsInListItem(t *testing.T) {
+	assertFilterShapes(t, []shapeCase{
+		{
+			name:        "lower case in as an item",
+			filter:      "c IN (au, gb, in)",
+			wantPrinted: "c IN (au, gb, in)",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "c", FilterSeparator{In: true}, inList("au", "gb", "in"))},
+		},
+		{
+			name:        "IN as an item of a NOT IN list",
+			filter:      "c NOT IN (ad, IN, is)",
+			wantPrinted: "c NOT IN (ad, IN, is)",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "c", FilterSeparator{NotIn: true}, inList("ad", "IN", "is"))},
+		},
+		{
+			name:        "next filter after the list is not affected",
+			filter:      "c IN (in) AND d:e",
+			wantPrinted: "c IN (in) AND d:e",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "c", FilterSeparator{In: true}, inList("in")),
+				Parameters: []*Param{andParam(), simpleParam(false, "d", FilterSeparator{Colon: true}, strVal("e"))},
+			},
+		},
+	})
+}
