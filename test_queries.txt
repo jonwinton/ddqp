@@ -160,3 +160,8 @@ sum:app.requests{addr:::1}
 sum:app.requests{k:}
 sum:app.requests{env:prod, !k:, !x:}
 sum:app.requests{!k:, a:b} by {host}
+
+# Values that are a lone dash or slash, or start with a dot
+sum:app.requests{!code:-}
+sum:app.requests{k:/, env:prod}
+sum:app.requests{k:.*, !z:.hidden}

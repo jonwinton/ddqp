@@ -2,12 +2,25 @@ package ddqp
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/participle/v2/lexer"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// Test_Filter_DeepNestingLexesInLinearTime checks that tracking open
+// parentheses costs constant time per token, so a filter with very many
+// unclosed "(" is rejected quickly instead of taking quadratic time.
+func Test_Filter_DeepNestingLexesInLinearTime(t *testing.T) {
+	query := "sum:app.requests{" + strings.Repeat("(", 200000)
+	start := time.Now()
+	_, err := NewMetricQueryParser().Parse(query)
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
 
 // shapeCase is one filter body, such as "k:v, !x:y", that every parser must
 // accept. wantPrinted is the filter as String() prints it, and wantAST is the
@@ -60,6 +73,10 @@ func simpleParam(negative bool, key string, sep FilterSeparator, value *FilterVa
 		FilterSeparator: &sep,
 		FilterValue:     value,
 	}}
+}
+
+func wildVal(s string) *FilterValue {
+	return &FilterValue{SimpleValue: &Value{Wildcard: &s}}
 }
 
 func commaParam() *Param {
@@ -266,4 +283,117 @@ func Test_Filter_SeparatorValueStillParses(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// A lone "-" or "/" and a value that starts with a dot are accepted only right
+// after a plain tag separator. After a comparison, in an IN list or after a
+// colon inside a value they are still errors.
+func Test_Filter_PunctuationValueNeedsTagSeparator(t *testing.T) {
+	filters := []string{
+		"k:>a:-", "k:~a:/", "k IN (a:-)", "k NOT IN (a:.*)", "k NOT a:/",
+		"k:IN (a:-)", "k:IN (a:/)", "k:foo (a:-)",
+	}
+
+	queryParser := NewMetricQueryParser()
+	exprParser := NewMetricExpressionParser()
+	monitorParser := NewMetricMonitorParser()
+
+	for _, filter := range filters {
+		t.Run(filter, func(t *testing.T) {
+			query := "sum:app.requests{" + filter + "}"
+
+			_, err := queryParser.Parse(query)
+			assert.Error(t, err)
+			_, err = exprParser.Parse(query + " / sum:app.requests{*}")
+			assert.Error(t, err)
+			_, err = monitorParser.Parse("avg(last_5m):" + query + " > 1")
+			assert.Error(t, err)
+		})
+	}
+}
+
+// A tag that follows AND, NOT, a comma or a grouping parenthesis is still a
+// tag, so its lone "-" and "/" values parse and print back unchanged.
+func Test_Filter_PunctuationValueAfterOperators(t *testing.T) {
+	filters := []string{
+		"a:b AND k:-",
+		"a:b AND NOT k:.x",
+		"a:b, k:-, !z:/",
+		"(x:y AND !z:/)",
+		"a:b AND (k:- OR !z:.*)",
+	}
+
+	queryParser := NewMetricQueryParser()
+
+	for _, filter := range filters {
+		t.Run(filter, func(t *testing.T) {
+			ast, err := queryParser.Parse("sum:app.requests{" + filter + "}")
+			require.NoError(t, err)
+			assert.Equal(t, filter, ast.Query.Filters.String())
+		})
+	}
+}
+
+func Test_Filter_PunctuationValues(t *testing.T) {
+	colon := FilterSeparator{Colon: true}
+
+	assertFilterShapes(t, []shapeCase{
+		{
+			name:        "lone dash",
+			filter:      "!code:-",
+			wantPrinted: "!code:-",
+			wantAST:     &MetricFilter{Left: simpleParam(true, "code", colon, wildVal("-"))},
+		},
+		{
+			name:        "lone dash before a comma",
+			filter:      "k:-, a:b",
+			wantPrinted: "k:-, a:b",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "k", colon, wildVal("-")),
+				Parameters: []*Param{commaParam(), simpleParam(false, "a", colon, strVal("b"))},
+			},
+		},
+		{
+			name:        "lone slash",
+			filter:      "k:/",
+			wantPrinted: "k:/",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "k", colon, wildVal("/"))},
+		},
+		{
+			name:        "value starting with a dot and a wildcard",
+			filter:      "k:.*",
+			wantPrinted: "k:.*",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "k", colon, wildVal(".*"))},
+		},
+		{
+			name:        "value starting with a dot and a word",
+			filter:      "k:.x",
+			wantPrinted: "k:.x",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "k", colon, wildVal(".x"))},
+		},
+		{
+			name:        "value starting with a dot and containing dots and a wildcard",
+			filter:      "k:.x.y*, !z:.hidden",
+			wantPrinted: "k:.x.y*, !z:.hidden",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "k", colon, wildVal(".x.y*")),
+				Parameters: []*Param{commaParam(), simpleParam(true, "z", colon, wildVal(".hidden"))},
+			},
+		},
+		{
+			name:        "value starting with a dot and ending in a colon part",
+			filter:      "k:.x:y",
+			wantPrinted: "k:.x:y",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "k", colon, wildVal(".x:y"))},
+		},
+		{
+			name:        "dash value then an operator word",
+			filter:      "k:- OR a:b",
+			wantPrinted: "k:- OR a:b",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "k", colon, wildVal("-")),
+				Parameters: []*Param{{Separator: &FilterValueSeparator{Or: true}}, simpleParam(false, "a", colon, strVal("b"))},
+			},
+		},
+	})
 }

@@ -95,6 +95,7 @@ func (d colonWordDefinition) wrap(inner lexer.Lexer) lexer.Lexer {
 		ident:     symbols["Ident"],
 		punct:     symbols["Punct"],
 		closeTok:  symbols["Close"],
+		filterID:  symbols["FilterIdent"],
 		colonWord: d.Symbols()[colonWordName],
 	}
 }
@@ -102,19 +103,109 @@ func (d colonWordDefinition) wrap(inner lexer.Lexer) lexer.Lexer {
 type colonWordLexer struct {
 	inner                  lexer.Lexer
 	ident, punct, closeTok lexer.TokenType
-	colonWord              lexer.TokenType
-	depth                  int
-	prevColon              bool
-	prevColonEnd           int
+	colonWord, filterID    lexer.TokenType
+	// pending holds a token that was read ahead and not yet returned.
+	pending      *lexer.Token
+	depth        int
+	prevColon    bool
+	prevColonEnd int
+
+	// The fields below tell a tag separator from any other colon. A colon is
+	// a plain tag separator when it follows a tag key: a word at the start of
+	// a tag, after "{", ",", "!", "AND", "OR", "NOT" or a grouping "(". A
+	// colon inside a value, such as the second one in "k:a:b", after a
+	// comparison, as in "k:>a:b", or inside an IN list or the "(" that follows
+	// a value, as in "k:IN (a:b)", is not.
+	//
+	// keyPos is true when the next word starts a tag. keyCand is true when
+	// the previous token was such a word. prevColonPlain is true when the
+	// previous token was a plain tag separator. afterIn is true right after
+	// an IN. lists has one entry per open "(": true when that "(" or any
+	// enclosing one opened an IN list or the arguments of a value, false when
+	// every open "(" is a group.
+	keyPos, keyCand, prevColonPlain, afterIn bool
+	lists                                    []bool
+}
+
+// inList reports whether the lexer is inside the parentheses of an IN list.
+func (l *colonWordLexer) inList() bool {
+	return len(l.lists) > 0 && l.lists[len(l.lists)-1]
+}
+
+var operatorWords = map[string]bool{"AND": true, "OR": true, "and": true, "or": true}
+
+// track updates the tag-separator state for tok. touchesColon is true when
+// tok directly follows a colon, which makes a word part of a value.
+func (l *colonWordLexer) track(tok lexer.Token, touchesColon bool) {
+	wasKey, wasIn := l.keyCand, l.afterIn
+	l.keyCand, l.afterIn, l.prevColonPlain = false, false, false
+
+	isWord := tok.Type == l.ident && !touchesColon
+	switch {
+	case tok.Type == l.punct && tok.Value == "{":
+		l.keyPos, l.lists = true, nil
+	case tok.Type == l.closeTok && tok.Value == "}":
+		l.keyPos, l.lists = false, nil
+	case tok.Type == l.punct && tok.Value == "(":
+		// A "(" after an IN or after a value opens a list, as in "k:IN (a:x)",
+		// not a group.
+		l.lists = append(l.lists, l.inList() || wasIn || !l.keyPos)
+		l.keyPos = !l.inList()
+	case tok.Type == l.closeTok && tok.Value == ")":
+		if len(l.lists) > 0 {
+			l.lists = l.lists[:len(l.lists)-1]
+		}
+		l.keyPos = false
+	case tok.Type == l.punct && tok.Value == ",":
+		l.keyPos = !l.inList()
+	case tok.Type == l.punct && tok.Value == "!":
+		// A "!" keeps the position of the key it negates.
+	case tok.Type == l.punct && tok.Value == ":":
+		l.keyPos = false
+		l.prevColonPlain = wasKey
+	case isWord && operatorWords[tok.Value]:
+		l.keyPos = !l.inList()
+	case isWord && (tok.Value == "NOT" || tok.Value == "not"):
+		// "NOT x:y" negates a tag, and "k NOT IN" follows a key. Either way
+		// the position is unchanged.
+	case isWord && (tok.Value == "IN" || tok.Value == "in"):
+		l.keyPos, l.afterIn = false, true
+	case tok.Type == l.ident || tok.Type == l.filterID:
+		l.keyCand = l.keyPos
+		l.keyPos = false
+	default:
+		l.keyPos = false
+	}
+}
+
+// read returns the next token, taking a token that was read ahead first.
+func (l *colonWordLexer) read() (lexer.Token, error) {
+	if l.pending != nil {
+		tok := *l.pending
+		l.pending = nil
+		return tok, nil
+	}
+	return l.inner.Next()
+}
+
+// joinsDot reports whether next continues a value that starts with a dot, as
+// in ".x" or ".*": next must touch the dot and be a word or a wildcard.
+func (l *colonWordLexer) joinsDot(dot, next lexer.Token) bool {
+	if next.Pos.Offset != dot.Pos.Offset+1 {
+		return false
+	}
+	return next.Type == l.ident || next.Type == l.filterID || next.Type == l.punct && next.Value == "*"
 }
 
 func (l *colonWordLexer) Next() (lexer.Token, error) {
-	tok, err := l.inner.Next()
+	tok, err := l.read()
 	if err != nil {
 		return tok, err
 	}
 	touchesColon := l.prevColon && tok.Pos.Offset == l.prevColonEnd
+	plainValue := touchesColon && l.prevColonPlain
 	l.prevColon = false
+	l.track(tok, touchesColon)
 
 	switch {
 	case tok.Type == l.punct && tok.Value == "{":
@@ -126,6 +217,22 @@ func (l *colonWordLexer) Next() (lexer.Token, error) {
 		l.prevColonEnd = tok.Pos.Offset + 1
 	case tok.Type == l.ident && touchesColon && l.depth > 0 && colonWords[tok.Value]:
 		tok.Type = l.colonWord
+	case tok.Type == l.punct && plainValue && l.depth > 0 && (tok.Value == "-" || tok.Value == "/"):
+		// A lone "-" or "/" after a tag separator, as in "code:-", is a whole
+		// value.
+		tok.Type = l.filterID
+	case tok.Type == l.punct && plainValue && l.depth > 0 && tok.Value == ".":
+		// A value that starts with a dot, as in ".x" or ".*", is one token.
+		next, err := l.read()
+		if err != nil {
+			return tok, err
+		}
+		if l.joinsDot(tok, next) {
+			tok.Type = l.filterID
+			tok.Value += next.Value
+		} else {
+			l.pending = &next
+		}
 	}
 
 	return tok, nil
