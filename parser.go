@@ -109,6 +109,10 @@ type colonWordLexer struct {
 	depth        int
 	prevColon    bool
 	prevColonEnd int
+	// prev is the last token returned, prev2 the one before it, and started
+	// says whether there is a prev.
+	prev, prev2 lexer.Token
+	started     bool
 
 	// The fields below tell a tag separator from any other colon. A colon is
 	// a plain tag separator when it follows a tag key: a word at the start of
@@ -213,6 +217,42 @@ func (l *colonWordLexer) joinsDot(dot, next lexer.Token) bool {
 	return next.Type == l.ident || next.Type == l.filterID || next.Type == l.punct && next.Value == "*"
 }
 
+// splitNumber cuts a number off the front of a word that glues it to an
+// operator, as in the "1000*1000" of "(a{*})*1000*1000": an Ident may contain
+// "*" and "/", so the lexer reads the whole run as one word. The number is
+// returned, and the operator and the rest go back to be read again. Any other
+// word is returned as it is.
+func (l *colonWordLexer) splitNumber(tok lexer.Token) lexer.Token {
+	end := 0
+	for end < len(tok.Value) && (tok.Value[end] >= '0' && tok.Value[end] <= '9') {
+		end++
+	}
+	if end > 0 && end+1 < len(tok.Value) && tok.Value[end] == '.' {
+		frac := end + 1
+		for frac < len(tok.Value) && tok.Value[frac] >= '0' && tok.Value[frac] <= '9' {
+			frac++
+		}
+		if frac > end+1 {
+			end = frac
+		}
+	}
+	if end == 0 || end >= len(tok.Value) || (tok.Value[end] != '*' && tok.Value[end] != '/') {
+		return tok
+	}
+	at := func(i int) lexer.Position {
+		pos := tok.Pos
+		pos.Offset += i
+		pos.Column += i
+		return pos
+	}
+	if end+1 < len(tok.Value) {
+		l.unread(lexer.Token{Type: l.ident, Value: tok.Value[end+1:], Pos: at(end + 1)})
+	}
+	l.unread(lexer.Token{Type: l.punct, Value: tok.Value[end : end+1], Pos: at(end)})
+	tok.Value = tok.Value[:end]
+	return tok
+}
+
 // splitDash turns a tag key written with a leading dash, as in "-env:prod",
 // into the "!" of a negated tag followed by the key. Any other token is
 // returned as it is.
@@ -234,7 +274,41 @@ func isWordStart(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
+// literalArg reports whether the word about to be read is a whole literal
+// argument, as in the "1/2" and "1/path" of "fn(a{*}, 1/2)", "fn(a{*}, x=1/2)"
+// and ".fn(1/path)": it follows a comma, an "(" or an "=" and ends the
+// argument. Such a word stays one token, so that splitNumber does not turn it
+// into arithmetic.
+func (l *colonWordLexer) literalArg() bool {
+	if !l.started || l.prev.Value != "," && l.prev.Value != "(" && l.prev.Value != "=" {
+		return false
+	}
+	next, err := l.read()
+	if err != nil {
+		return false
+	}
+	l.unread(next)
+	return next.Value == "," || next.Value == ")"
+}
+
+// aggregatorColon reports whether the previous token is the colon that follows
+// an aggregator, as in "sum:" or "sum: ". The word after it is a metric name,
+// such as the "2/path" of "sum:2/path{*}", and is never split into arithmetic.
+func (l *colonWordLexer) aggregatorColon() bool {
+	return l.started && l.prev.Type == l.punct && l.prev.Value == ":" &&
+		l.prev2.Type == l.ident && l.prev2.Value != ""
+}
+
 func (l *colonWordLexer) Next() (lexer.Token, error) {
+	tok, err := l.next()
+	if err == nil {
+		l.prev2 = l.prev
+		l.prev, l.started = tok, true
+	}
+	return tok, err
+}
+
+func (l *colonWordLexer) next() (lexer.Token, error) {
 	tok, err := l.read()
 	if err != nil {
 		return tok, err
@@ -243,6 +317,9 @@ func (l *colonWordLexer) Next() (lexer.Token, error) {
 	if tok.Type == l.ident && !touchesColon && l.inInList() && (tok.Value == "IN" || tok.Value == "in") {
 		// "in" in "c IN (au, in)" is a value, not the operator.
 		tok.Type = l.colonWord
+	}
+	if tok.Type == l.ident && l.depth == 0 && !touchesColon && !l.aggregatorColon() && !l.literalArg() {
+		tok = l.splitNumber(tok)
 	}
 	if tok.Type == l.filterID && l.depth > 0 && l.keyPos && !touchesColon {
 		tok = l.splitDash(tok)

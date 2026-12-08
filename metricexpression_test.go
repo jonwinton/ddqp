@@ -438,3 +438,76 @@ func Test_MetricExpression_LineBreakIsASpace(t *testing.T) {
 		assert.Equal(t, "avg(last_5m):"+want+" > 1", mm.String())
 	})
 }
+
+func Test_MetricExpression_NumberGluedToOperator(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "two factors after a query",
+			query: "sum:app.errors{*}*1000*1000",
+			want:  "sum:app.errors{*} * 1000 * 1000",
+		},
+		{
+			name:  "two factors after a group",
+			query: "(sum:app.errors{*} by {host})*1000*1000",
+			want:  "(sum:app.errors{*} by {host}) * 1000 * 1000",
+		},
+		{
+			name:  "divisor and decimal",
+			query: "sum:app.errors{*}*60/1.5",
+			want:  "sum:app.errors{*} * 60 / 1.5",
+		},
+		{
+			name:  "number glued to a query",
+			query: "2*sum:app.errors{*}",
+			want:  "2 * sum:app.errors{*}",
+		},
+		{
+			name:  "number then a group",
+			query: "1000*(sum:app.errors{*} + sum:app.requests{*})",
+			want:  "1000 * (sum:app.errors{*} + sum:app.requests{*})",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parser.Parse(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+		})
+	}
+}
+
+// A literal function argument that holds a "/" or a "*" is one word, not
+// arithmetic, so it parses the same in the query and the expression parsers.
+func Test_MetricExpression_LiteralArgumentKeepsOperatorChars(t *testing.T) {
+	queries := []string{
+		"fn(sum:app.errors{*}, 1/path)",
+		"fn(sum:app.errors{*}, 1/2)",
+		"fn(sum:app.errors{*}, 2*3, 1/path)",
+		"fn(sum:app.errors{*}, 1/2, direction='both')",
+	}
+	for _, query := range queries {
+		t.Run(query, func(t *testing.T) {
+			mq, err := NewMetricQueryParser().Parse(query)
+			require.NoError(t, err)
+			assert.Equal(t, query, mq.String())
+			require.NotNil(t, mq.AggregatorFuction)
+			assert.NotEmpty(t, mq.AggregatorFuction.Args)
+
+			me, err := NewMetricExpressionParser().Parse(query)
+			require.NoError(t, err)
+			assert.Equal(t, query, me.String())
+			// the whole call is one operand, as in the query parser
+			assert.Empty(t, me.GroupedExpression.Left.Right)
+			assert.Empty(t, me.GroupedExpression.Right)
+			fn := me.GroupedExpression.Left.Left.Base.ExprAggregatorFuction
+			require.NotNil(t, fn)
+			assert.NotEmpty(t, fn.Args)
+		})
+	}
+}
