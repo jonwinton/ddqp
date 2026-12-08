@@ -96,9 +96,49 @@ type ExpressionAggregatorFuction struct {
 
 	Name string             `parser:"@Ident '('"`
 	Body *GroupedExpression `parser:"@@"`
-	Args []*Value           `parser:"( ',' (?! Ident '=') @@ )*"`
-	// KwArgs are the keyword arguments, such as direction='both', which follow the positional Args.
+	// Args are the literal arguments right after Body. The first argument that
+	// is not a literal ends them.
+	Args []*Value `parser:"( ',' (?! Ident '=') (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@ )*"`
+	// More are the positional arguments from the first one that is not a
+	// literal, such as the second query of max(a{*}, b{*}), in order.
+	More []*FunctionArg `parser:"( ',' (?! Ident '=') @@ )*"`
+	// KwArgs are the keyword arguments, such as direction='both', which follow the positional arguments.
 	KwArgs []*KeywordArg `parser:"( ',' @@ )* ')'"`
+}
+
+// FunctionArg is a positional argument of an ExpressionAggregatorFuction after
+// its literal ones. Exactly one field is set.
+type FunctionArg struct {
+	Pos lexer.Position
+
+	// Group is a group clause such as { host, env } or { * }.
+	Group *GroupClause `parser:"@@"`
+	// Value is a literal, such as 'p99' or 0.
+	Value *Value `parser:"| (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@"`
+	// Expr is an expression, such as sum:m{*} or abs(a - b).
+	Expr *GroupedExpression `parser:"| @@"`
+}
+
+// GroupClause is the "{ host, env }" that names the tags a function groups by.
+// A "*" key means every tag.
+type GroupClause struct {
+	Pos lexer.Position
+
+	Keys []string `parser:"'{' ( @(Ident | '*') ( ',' @(Ident | '*') )* )? '}'"`
+}
+
+func (g *GroupClause) String() string {
+	return "{" + strings.Join(g.Keys, ",") + "}"
+}
+
+func (a *FunctionArg) String() string {
+	switch {
+	case a.Group != nil:
+		return a.Group.String()
+	case a.Value != nil:
+		return a.Value.String()
+	}
+	return a.Expr.String()
 }
 
 type GroupedExpression struct {
@@ -198,7 +238,17 @@ func (me *MetricExpression) String() string {
 }
 
 func (me *ExpressionAggregatorFuction) String() string {
-	return fmt.Sprintf("%s(%s%s)", me.Name, me.Body.String(), argTail(me.Args, me.KwArgs))
+	parts := []string{me.Body.String()}
+	for _, v := range me.Args {
+		parts = append(parts, v.String())
+	}
+	for _, a := range me.More {
+		parts = append(parts, a.String())
+	}
+	for _, kw := range me.KwArgs {
+		parts = append(parts, kw.String())
+	}
+	return fmt.Sprintf("%s(%s)", me.Name, strings.Join(parts, ", "))
 }
 
 func (ge *GroupedExpression) String() string {

@@ -44,6 +44,7 @@ func Test_MetricQuery_NumericMetricName(t *testing.T) {
 		"sum: 2/path{*} by {host}":        "sum:2/path{*} by {host}",
 		"sum:2/path{*} + sum:1/other{*}":  "sum:2/path{*} + sum:1/other{*}",
 		"fn(sum: 2/path{*})":              "fn(sum:2/path{*})",
+		"fn(sum:m{*}, sum: 2/path{*})":    "fn(sum:m{*}, sum:2/path{*})",
 		"sum:m{*} / sum: 2/path{*}":       "sum:m{*} / sum:2/path{*}",
 		"avg(last_5m):sum: 2/path{*} > 1": "avg(last_5m):sum:2/path{*} > 1",
 	}

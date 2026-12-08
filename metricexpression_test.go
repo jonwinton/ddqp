@@ -508,8 +508,15 @@ func Test_MetricExpression_LiteralArgumentKeepsOperatorChars(t *testing.T) {
 			fn := me.GroupedExpression.Left.Left.Base.ExprAggregatorFuction
 			require.NotNil(t, fn)
 			assert.NotEmpty(t, fn.Args)
+			assert.Empty(t, fn.More)
 		})
 	}
+
+	t.Run("arithmetic after the first argument still splits", func(t *testing.T) {
+		me, err := NewMetricExpressionParser().Parse("fn(sum:app.errors{*}, 0*sum:app.requests{*})")
+		require.NoError(t, err)
+		assert.Equal(t, "fn(sum:app.errors{*}, 0 * sum:app.requests{*})", me.String())
+	})
 }
 
 func Test_MetricExpression_UnaryMinus(t *testing.T) {
@@ -566,5 +573,98 @@ func Test_MetricExpression_UnaryMinus(t *testing.T) {
 		assert.True(t, factor.Negative)
 		require.NotNil(t, factor.Base.Number)
 		assert.Equal(t, 1.0, *factor.Base.Number)
+	})
+}
+
+func Test_MetricExpression_ExpressionArguments(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "two queries",
+			query: "max(max:app.a{*}, max:app.b{*}) / 60000",
+			want:  "max(max:app.a{*}, max:app.b{*}) / 60000",
+		},
+		{
+			name:  "wrapped queries",
+			query: "max(abs(sum:app.a{*} - sum:app.b{*}), abs(sum:app.a{*} - sum:app.c{*}))",
+			want:  "max(abs(sum:app.a{*} - sum:app.b{*}), abs(sum:app.a{*} - sum:app.c{*}))",
+		},
+		{
+			name:  "expressions then a literal",
+			query: "maximum(max:app.a{*}, 0 * sum:app.b{*}, 'fmax')",
+			want:  "maximum(max:app.a{*}, 0 * sum:app.b{*}, 'fmax')",
+		},
+		{
+			name:  "group by clause",
+			query: "count(cutoff_min(max:app.a{*} by {pod}, 3), { pod })",
+			want:  "count(cutoff_min(max:app.a{*} by {pod}, 3), {pod})",
+		},
+		{
+			name:  "literals then a group",
+			query: "percentile(max:app.a{*} by {pod}, 'p99', { pod, env })",
+			want:  "percentile(max:app.a{*} by {pod}, 'p99', {pod,env})",
+		},
+		{
+			name:  "star group",
+			query: "percentile(max:app.a{*}, 'p99', { * })",
+			want:  "percentile(max:app.a{*}, 'p99', {*})",
+		},
+		{
+			name:  "arithmetic body and a group",
+			query: "sum(max:app.a{*} by {n} * max:app.b{*} by {n} / sum:app.c{*} by {n}, { n })",
+			want:  "sum(max:app.a{*} by {n} * max:app.b{*} by {n} / sum:app.c{*} by {n}, {n})",
+		},
+		{
+			name:  "nested calls as arguments",
+			query: "if_else(is_greater(count:app.a{*}, 0), default_zero(count:app.a{*}), cutoff_min(count:app.a{*}, 1))",
+			want:  "if_else(is_greater(count:app.a{*}, 0), default_zero(count:app.a{*}), cutoff_min(count:app.a{*}, 1))",
+		},
+		{
+			name:  "expressions then a keyword argument",
+			query: "f(sum:app.a{*}, sum:app.b{*}, mode='x')",
+			want:  "f(sum:app.a{*}, sum:app.b{*}, mode='x')",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parser.Parse(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+
+			again, err := parser.Parse(ast.String())
+			require.NoError(t, err)
+			assert.Equal(t, ast.String(), again.String())
+		})
+	}
+
+	t.Run("argument shapes", func(t *testing.T) {
+		ast, err := parser.Parse("f(sum:app.a{*}, 1, sum:app.b{*}, 'x', { k })")
+		require.NoError(t, err)
+		call := ast.GroupedExpression.Left.Left.Base.ExprAggregatorFuction
+		require.NotNil(t, call)
+		require.Len(t, call.Args, 1)
+		require.Len(t, call.More, 3)
+		assert.NotNil(t, call.More[0].Expr)
+		assert.NotNil(t, call.More[1].Value)
+		assert.NotNil(t, call.More[2].Group)
+		assert.Equal(t, []string{"k"}, call.More[2].Group.Keys)
+	})
+
+	t.Run("literal arguments keep their shape", func(t *testing.T) {
+		ast, err := parser.Parse("moving_rollup(sum:app.a{*}, 300, 'sum')")
+		require.NoError(t, err)
+		call := ast.GroupedExpression.Left.Left.Base.ExprAggregatorFuction
+		require.Len(t, call.Args, 2)
+		assert.Empty(t, call.More)
+	})
+
+	t.Run("unclosed group is an error", func(t *testing.T) {
+		_, err := parser.Parse("count(sum:app.a{*}, { pod )")
+		require.Error(t, err)
 	})
 }
