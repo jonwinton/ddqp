@@ -511,3 +511,60 @@ func Test_MetricExpression_LiteralArgumentKeepsOperatorChars(t *testing.T) {
 		})
 	}
 }
+
+func Test_MetricExpression_UnaryMinus(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "minus one times a query",
+			query: "-1 * avg:app.errors{*}",
+			want:  "-1 * avg:app.errors{*}",
+		},
+		{
+			name:  "minus a function call",
+			query: "-diff(sum:app.errors{*})",
+			want:  "-diff(sum:app.errors{*})",
+		},
+		{
+			name:  "inside a call",
+			query: "clamp_min(-1 * avg:app.errors{*}, 0)",
+			want:  "clamp_min(-1 * avg:app.errors{*}, 0)",
+		},
+		{
+			name:  "inside a group and after an operator",
+			query: "(sum:app.errors{*} + -0.5 * sum:app.requests{*}) / -avg:app.load{*}",
+			want:  "(sum:app.errors{*} + -0.5 * sum:app.requests{*}) / -avg:app.load{*}",
+		},
+		{
+			name:  "binary minus is unchanged",
+			query: "sum:app.errors{*} - 1",
+			want:  "sum:app.errors{*} - 1",
+		},
+		{
+			name:  "a negative argument stays an argument",
+			query: "clamp_min(avg:app.errors{*}, -1)",
+			want:  "clamp_min(avg:app.errors{*}, -1)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parser.Parse(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+		})
+	}
+
+	t.Run("the sign is on the factor", func(t *testing.T) {
+		ast, err := parser.Parse("-1 * avg:app.errors{*}")
+		require.NoError(t, err)
+		factor := ast.GroupedExpression.Left.Left
+		assert.True(t, factor.Negative)
+		require.NotNil(t, factor.Base.Number)
+		assert.Equal(t, 1.0, *factor.Base.Number)
+	})
+}

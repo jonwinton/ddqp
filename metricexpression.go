@@ -50,7 +50,10 @@ func (expr *ExprValue) GetQueries() []string {
 }
 
 type Factor struct {
-	Base *ExprValue `@@`
+	// Negative is set when the factor starts with a minus, as in "-1 * x" and
+	// "-diff(x)".
+	Negative bool       `@"-"?`
+	Base     *ExprValue `@@`
 }
 
 func (f *Factor) GetQueries() []string {
@@ -168,8 +171,10 @@ func (expr *ExprValue) String() string {
 }
 
 func (f *Factor) String() string {
-	out := f.Base.String()
-	return out
+	if f.Negative {
+		return "-" + f.Base.String()
+	}
+	return f.Base.String()
 }
 
 func (o *OpFactor) String() string {

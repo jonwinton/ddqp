@@ -308,6 +308,42 @@ func (l *colonWordLexer) Next() (lexer.Token, error) {
 	return tok, err
 }
 
+// splitMinus cuts the minus off a number or word that starts with one when the
+// minus is a unary one, as in the "-1" of "-1 * x" and the "-diff" of
+// "-diff(x)". The minus is unary at the start of the query, after "(" and
+// after an operator or a colon. After an operand or a comma the word is left
+// as it is, and so is a word that ends an argument: "-1" in "clamp_min(x, -1)"
+// and in ".timeshift(-900)" is a value.
+func (l *colonWordLexer) splitMinus(tok lexer.Token) lexer.Token {
+	rest := tok.Value[1:]
+	if tok.Value[0] != '-' || rest == "" || !isWordStart(rest[0]) {
+		return tok
+	}
+	if l.started {
+		switch l.prev.Value {
+		case "(", "+", "-", "*", "/", ":":
+		default:
+			return tok
+		}
+	}
+	// A bare number before "," or ")" is an argument, as in ".timeshift(-900)".
+	next, err := l.read()
+	if err != nil {
+		return tok
+	}
+	l.unread(next)
+	if next.Value == "," || next.Value == ")" {
+		return tok
+	}
+	word := tok
+	word.Type, word.Value = l.ident, rest
+	word.Pos.Offset++
+	word.Pos.Column++
+	l.unread(word)
+	tok.Type, tok.Value = l.punct, "-"
+	return tok
+}
+
 func (l *colonWordLexer) next() (lexer.Token, error) {
 	tok, err := l.read()
 	if err != nil {
@@ -320,6 +356,9 @@ func (l *colonWordLexer) next() (lexer.Token, error) {
 	}
 	if tok.Type == l.ident && l.depth == 0 && !touchesColon && !l.aggregatorColon() && !l.literalArg() {
 		tok = l.splitNumber(tok)
+	}
+	if tok.Type == l.filterID && l.depth == 0 {
+		tok = l.splitMinus(tok)
 	}
 	if tok.Type == l.filterID && l.depth > 0 && l.keyPos && !touchesColon {
 		tok = l.splitDash(tok)
