@@ -570,3 +570,71 @@ func Test_Filter_LeadingDashNegation(t *testing.T) {
 		},
 	})
 }
+
+func Test_Filter_TemplateVariableAsKey(t *testing.T) {
+	colon := FilterSeparator{Colon: true}
+	x := simpleParam(false, "x", colon, strVal("1"))
+
+	assertFilterShapes(t, []shapeCase{
+		{
+			name:        "a variable as a key",
+			filter:      "$tier:alpha, x:1",
+			wantPrinted: "$tier:alpha, x:1",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "$tier", colon, strVal("alpha")),
+				Parameters: []*Param{commaParam(), x},
+			},
+		},
+		{
+			name:        "a negated variable as a key",
+			filter:      "x:1, !$zone:*-spare",
+			wantPrinted: "x:1, !$zone:*-spare",
+			wantAST: &MetricFilter{
+				Left:       x,
+				Parameters: []*Param{commaParam(), simpleParam(true, "$zone", colon, wildVal("*-spare"))},
+			},
+		},
+		{
+			name:        "a variable with no colon is a bare tag",
+			filter:      "$env, x:1",
+			wantPrinted: "$env, x:1",
+			wantAST: &MetricFilter{
+				Left:       &Param{BareTag: &BareTag{Key: "$env"}},
+				Parameters: []*Param{commaParam(), x},
+			},
+		},
+		{
+			name:        "a variable as a value",
+			filter:      "x:$env",
+			wantPrinted: "x:$env",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "x", colon, wildVal("$env"))},
+		},
+		{
+			name:        "a variable inside a value stays in the value",
+			filter:      "x:shared-$ENV, y:1",
+			wantPrinted: "x:shared-$ENV, y:1",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "x", colon, strVal("shared-$ENV")),
+				Parameters: []*Param{commaParam(), simpleParam(false, "y", colon, strVal("1"))},
+			},
+		},
+		{
+			name:        "a variable as the key of an IN list",
+			filter:      "$tag IN (a, b)",
+			wantPrinted: "$tag IN (a, b)",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "$tag", FilterSeparator{In: true}, inList("a", "b"))},
+		},
+		{
+			name:        "a variable as the key of a NOT IN list",
+			filter:      "$tag NOT IN (a)",
+			wantPrinted: "$tag NOT IN (a)",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "$tag", FilterSeparator{NotIn: true}, inList("a"))},
+		},
+		{
+			name:        "a variable inside a key stays in the key",
+			filter:      "k$v:1",
+			wantPrinted: "k$v:1",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "k$v", colon, strVal("1"))},
+		},
+	})
+}

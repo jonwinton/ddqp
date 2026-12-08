@@ -15,8 +15,8 @@ func lexRules(afterOperand, afterClose lexer.Action) []lexer.Rule {
 		{Name: "String", Pattern: `"(\\"|[^"])*"|'[^']*'`, Action: afterOperand},
 		{Name: "SpaceAggregatorCondition", Pattern: `v:[ \t]*v[ \t]*[<>=]+[ \t]*-?([0-9]*[.])?[0-9]+`, Action: afterOperand},
 		{Name: "ComparisonOperator", Pattern: `:>[=]?|:<[=]?|:~`, Action: afterOperand},
-		{Name: "Ident", Pattern: `[a-zA-Z0-9_][\w\d\-\*\./]*`, Action: afterOperand},
-		{Name: "FilterIdent", Pattern: `[*/$-][\w\d*\-\.\/]+`, Action: afterOperand},
+		{Name: "Ident", Pattern: `[a-zA-Z0-9_][\w\d\-\*\./$]*`, Action: afterOperand},
+		{Name: "FilterIdent", Pattern: `[*/$-][\w\d*\-\.\/$]+`, Action: afterOperand},
 		{Name: "Float", Pattern: `[+-]?([0-9]*[.])?[0-9]+`, Action: afterOperand},
 		{Name: "Int", Pattern: `\d+`, Action: afterOperand},
 		{Name: "Close", Pattern: `[)}]`, Action: afterClose},
@@ -344,6 +344,25 @@ func (l *colonWordLexer) splitMinus(tok lexer.Token) lexer.Token {
 	return tok
 }
 
+// splitTemplateKey makes a template variable that is a tag key, as in the
+// "$cluster" of "{!$cluster:x}", a key word: the filter grammar takes a key as
+// an Ident, and likewise a variable before IN or NOT IN. A variable with no
+// colon right after it stays a FilterIdent, a bare tag.
+func (l *colonWordLexer) splitTemplateKey(tok lexer.Token) lexer.Token {
+	if len(tok.Value) < 2 || tok.Value[0] != '$' {
+		return tok
+	}
+	ahead := l.peek(2)
+	if len(ahead) == 0 {
+		return tok
+	}
+	next := ahead[0]
+	if (next.Type == l.punct && next.Value == ":" && next.Pos.Offset == tok.Pos.Offset+len(tok.Value)) || l.isKey(ahead) {
+		tok.Type = l.ident
+	}
+	return tok
+}
+
 func (l *colonWordLexer) next() (lexer.Token, error) {
 	tok, err := l.read()
 	if err != nil {
@@ -362,6 +381,7 @@ func (l *colonWordLexer) next() (lexer.Token, error) {
 	}
 	if tok.Type == l.filterID && l.depth > 0 && l.keyPos && !touchesColon {
 		tok = l.splitDash(tok)
+		tok = l.splitTemplateKey(tok)
 	}
 	plainValue := touchesColon && l.prevColonPlain
 	l.prevColon = false
