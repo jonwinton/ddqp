@@ -511,3 +511,62 @@ func Test_Filter_InAsInListItem(t *testing.T) {
 		},
 	})
 }
+
+func Test_Filter_LeadingDashNegation(t *testing.T) {
+	colon := FilterSeparator{Colon: true}
+	x := simpleParam(false, "x", colon, strVal("1"))
+	notY := simpleParam(true, "y", colon, strVal("2"))
+
+	assertFilterShapes(t, []shapeCase{
+		{
+			name:        "after a comma",
+			filter:      "x:1,-y:2",
+			wantPrinted: "x:1, !y:2",
+			wantAST:     &MetricFilter{Left: x, Parameters: []*Param{commaParam(), notY}},
+		},
+		{
+			name:        "first in the filter",
+			filter:      "-y:2, x:1",
+			wantPrinted: "!y:2, x:1",
+			wantAST:     &MetricFilter{Left: notY, Parameters: []*Param{commaParam(), x}},
+		},
+		{
+			name:        "after AND and in a group",
+			filter:      "x:1 AND (-y:2)",
+			wantPrinted: "x:1 AND (!y:2)",
+			wantAST: &MetricFilter{Left: x, Parameters: []*Param{
+				andParam(), {GroupedFilter: &GroupedFilter{Parameters: []*Param{notY}}},
+			}},
+		},
+		{
+			name:        "dotted key and a space after the colon",
+			filter:      "-a.b: v, x:1",
+			wantPrinted: "!a.b:v, x:1",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(true, "a.b", colon, strVal("v")),
+				Parameters: []*Param{commaParam(), x},
+			},
+		},
+		{
+			name:        "bare tag",
+			filter:      "x:1, -flag",
+			wantPrinted: "x:1, !flag",
+			wantAST: &MetricFilter{
+				Left:       x,
+				Parameters: []*Param{commaParam(), {BareTag: &BareTag{Negative: true, Key: "flag"}}},
+			},
+		},
+		{
+			name:        "a dash in a value is not a negation",
+			filter:      "x:-1, y:a-b, z:-",
+			wantPrinted: "x:-1, y:a-b, z:-",
+			wantAST: &MetricFilter{
+				Left: simpleParam(false, "x", colon, wildVal("-1")),
+				Parameters: []*Param{
+					commaParam(), simpleParam(false, "y", colon, strVal("a-b")),
+					commaParam(), simpleParam(false, "z", colon, wildVal("-")),
+				},
+			},
+		},
+	})
+}

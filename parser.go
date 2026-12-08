@@ -104,8 +104,8 @@ type colonWordLexer struct {
 	inner                  lexer.Lexer
 	ident, punct, closeTok lexer.TokenType
 	colonWord, filterID    lexer.TokenType
-	// pending holds a token that was read ahead and not yet returned.
-	pending      *lexer.Token
+	// pending holds tokens that were read ahead and not yet returned.
+	pending      []lexer.Token
 	depth        int
 	prevColon    bool
 	prevColonEnd int
@@ -191,12 +191,17 @@ func (l *colonWordLexer) track(tok lexer.Token, touchesColon bool) {
 
 // read returns the next token, taking a token that was read ahead first.
 func (l *colonWordLexer) read() (lexer.Token, error) {
-	if l.pending != nil {
-		tok := *l.pending
-		l.pending = nil
+	if len(l.pending) > 0 {
+		tok := l.pending[0]
+		l.pending = l.pending[1:]
 		return tok, nil
 	}
 	return l.inner.Next()
+}
+
+// unread puts tok back, so the next read returns it before the pending ones.
+func (l *colonWordLexer) unread(tok lexer.Token) {
+	l.pending = append([]lexer.Token{tok}, l.pending...)
 }
 
 // joinsDot reports whether next continues a value that starts with a dot, as
@@ -208,6 +213,27 @@ func (l *colonWordLexer) joinsDot(dot, next lexer.Token) bool {
 	return next.Type == l.ident || next.Type == l.filterID || next.Type == l.punct && next.Value == "*"
 }
 
+// splitDash turns a tag key written with a leading dash, as in "-env:prod",
+// into the "!" of a negated tag followed by the key. Any other token is
+// returned as it is.
+func (l *colonWordLexer) splitDash(tok lexer.Token) lexer.Token {
+	rest := tok.Value[1:]
+	if tok.Value[0] != '-' || rest == "" || !isWordStart(rest[0]) {
+		return tok
+	}
+	key := tok
+	key.Type, key.Value = l.ident, rest
+	key.Pos.Offset++
+	key.Pos.Column++
+	l.unread(key)
+	tok.Type, tok.Value = l.punct, "!"
+	return tok
+}
+
+func isWordStart(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
 func (l *colonWordLexer) Next() (lexer.Token, error) {
 	tok, err := l.read()
 	if err != nil {
@@ -217,6 +243,9 @@ func (l *colonWordLexer) Next() (lexer.Token, error) {
 	if tok.Type == l.ident && !touchesColon && l.inInList() && (tok.Value == "IN" || tok.Value == "in") {
 		// "in" in "c IN (au, in)" is a value, not the operator.
 		tok.Type = l.colonWord
+	}
+	if tok.Type == l.filterID && l.depth > 0 && l.keyPos && !touchesColon {
+		tok = l.splitDash(tok)
 	}
 	plainValue := touchesColon && l.prevColonPlain
 	l.prevColon = false
@@ -246,7 +275,7 @@ func (l *colonWordLexer) Next() (lexer.Token, error) {
 			tok.Type = l.filterID
 			tok.Value += next.Value
 		} else {
-			l.pending = &next
+			l.unread(next)
 		}
 	}
 
