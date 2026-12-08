@@ -155,3 +155,8 @@ anomalies(avg:app.requests{*}, 'basic', 2, direction='both')
 sum:app.requests{state:prefix:or}
 sum:app.requests{addr:::1}
 (sum:app.requests{*}) + 0.5
+
+# Empty tag values
+sum:app.requests{k:}
+sum:app.requests{env:prod, !k:, !x:}
+sum:app.requests{!k:, a:b} by {host}

@@ -78,11 +78,18 @@ func (bt *BareTag) String() string {
 	return bt.Key
 }
 
+// SimpleFilter is a key, a separator and a value, as in "env:prod".
+//
+// A colon may be followed by no value, as in "k:" in {k:, !x:}. The empty value
+// is taken only when the colon is followed by a comma, "}", ")", the end of
+// input or an AND, OR or NOT that stands apart from it. FilterValue is then nil
+// and IsEmpty reports true, which keeps "k:" apart from the bare tag "k". Every
+// other separator needs a value.
 type SimpleFilter struct {
 	Negative        bool             `@"!"?`
 	FilterKey       string           `@Ident`
-	FilterSeparator *FilterSeparator `@@`
-	FilterValue     *FilterValue     `@@`
+	FilterSeparator *FilterSeparator `( (?= ":" ( "," | "}" | ")" | EOF | "AND":Ident | "OR":Ident | "NOT":Ident | "and":Ident | "or":Ident | "not":Ident )) @@ | @@`
+	FilterValue     *FilterValue     `@@ )`
 }
 
 func (sf *SimpleFilter) String() string {
@@ -97,7 +104,7 @@ func (sf *SimpleFilter) String() string {
 }
 
 type GroupedFilter struct {
-	Parameters []*Param `( @@* | "*" )?`
+	Parameters []*Param `@@+`
 }
 
 func (gf *GroupedFilter) String() string {
@@ -175,12 +182,24 @@ func (fk *FilterKey) String() string {
 	return fk.Key
 }
 
+// FilterValue is the value of a SimpleFilter: a single value or a non-empty
+// list in parentheses.
 type FilterValue struct {
 	SimpleValue *Value   `@@`
-	ListValue   []*Value `| ( "(" @@* ")" )?`
+	ListValue   []*Value `| "(" @@+ ")"`
+}
+
+// IsEmpty reports whether the filter has no value, as in "k:". It is safe to
+// call on a nil FilterValue.
+func (fv *FilterValue) IsEmpty() bool {
+	return fv == nil || fv.SimpleValue == nil && len(fv.ListValue) == 0
 }
 
 func (fv *FilterValue) String() string {
+	if fv.IsEmpty() {
+		return ""
+	}
+
 	if len(fv.ListValue) > 0 {
 		strs := []string{}
 		for _, v := range fv.ListValue {
