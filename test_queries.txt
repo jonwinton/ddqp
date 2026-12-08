@@ -165,3 +165,8 @@ sum:app.requests{!k:, a:b} by {host}
 sum:app.requests{!code:-}
 sum:app.requests{k:/, env:prod}
 sum:app.requests{k:.*, !z:.hidden}
+
+# Operator words as whole tag values
+sum:app.requests{country:in}
+sum:app.requests{k:not, x:or}
+sum:app.requests{k:and, x:in AND y:z}

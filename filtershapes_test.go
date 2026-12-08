@@ -79,6 +79,8 @@ func wildVal(s string) *FilterValue {
 	return &FilterValue{SimpleValue: &Value{Wildcard: &s}}
 }
 
+func ptr[T any](v T) *T { return &v }
+
 func commaParam() *Param {
 	return &Param{Separator: &FilterValueSeparator{Comma: true}}
 }
@@ -393,6 +395,81 @@ func Test_Filter_PunctuationValues(t *testing.T) {
 			wantAST: &MetricFilter{
 				Left:       simpleParam(false, "k", colon, wildVal("-")),
 				Parameters: []*Param{{Separator: &FilterValueSeparator{Or: true}}, simpleParam(false, "a", colon, strVal("b"))},
+			},
+		},
+	})
+}
+
+func Test_Filter_KeywordAsValue(t *testing.T) {
+	colon := FilterSeparator{Colon: true}
+
+	assertFilterShapes(t, []shapeCase{
+		{
+			name:        "in as a value",
+			filter:      "country:in",
+			wantPrinted: "country:in",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "country", colon, strVal("in"))},
+		},
+		{
+			name:        "and as a value",
+			filter:      "k:and",
+			wantPrinted: "k:and",
+			wantAST:     &MetricFilter{Left: simpleParam(false, "k", colon, strVal("and"))},
+		},
+		{
+			name:        "not and or as values",
+			filter:      "k:not, x:or",
+			wantPrinted: "k:not, x:or",
+			wantAST: &MetricFilter{
+				Left:       simpleParam(false, "k", colon, strVal("not")),
+				Parameters: []*Param{commaParam(), simpleParam(false, "x", colon, strVal("or"))},
+			},
+		},
+		{
+			name:        "word as a value before an operator word",
+			filter:      "country:in AND k:not",
+			wantPrinted: "country:in AND k:not",
+			wantAST: &MetricFilter{
+				Left: simpleParam(false, "country", colon, strVal("in")),
+				Parameters: []*Param{
+					andParam(), simpleParam(false, "k", colon, strVal("not")),
+				},
+			},
+		},
+		{
+			name:        "word as a value in an IN list element",
+			filter:      "k IN (a:or, b)",
+			wantPrinted: "k IN (a:or, b)",
+			wantAST: &MetricFilter{
+				Left: simpleParam(false, "k", FilterSeparator{In: true}, &FilterValue{ListValue: []*Value{
+					{Identifier: ptr("a:or")},
+					{Separator: &FilterValueSeparator{Comma: true}},
+					{Identifier: ptr("b")},
+				}}),
+			},
+		},
+	})
+}
+
+func Test_Filter_TemplateVariable(t *testing.T) {
+	assertFilterShapes(t, []shapeCase{
+		{
+			name:        "template variable alone",
+			filter:      "$env",
+			wantPrinted: "$env",
+			wantAST:     &MetricFilter{Left: &Param{BareTag: &BareTag{Key: "$env"}}},
+		},
+		{
+			name:        "template variable with a filter",
+			filter:      "$env, !$region, k:v",
+			wantPrinted: "$env, !$region, k:v",
+			wantAST: &MetricFilter{
+				Left: &Param{BareTag: &BareTag{Key: "$env"}},
+				Parameters: []*Param{
+					commaParam(),
+					{BareTag: &BareTag{Negative: true, Key: "$region"}},
+					commaParam(), simpleParam(false, "k", FilterSeparator{Colon: true}, strVal("v")),
+				},
 			},
 		},
 	})
