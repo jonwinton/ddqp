@@ -393,3 +393,48 @@ func Test_MetricExpression_KeywordArgs(t *testing.T) {
 	assert.Equal(t, "window", fn.KwArgs[0].Name)
 	assert.Equal(t, "5", fn.KwArgs[0].Value.String())
 }
+
+func Test_MetricExpression_LineBreakIsASpace(t *testing.T) {
+	parser := NewMetricExpressionParser()
+
+	tests := []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "after an operator",
+			query: "100 *\nsum:app.errors{*}.as_count() /\nsum:app.requests{*}.as_count()",
+			want:  "100 * sum:app.errors{*}.as_count() / sum:app.requests{*}.as_count()",
+		},
+		{
+			name:  "before an operator and in a group",
+			query: "(sum:app.errors{*}\n  / sum:app.requests{*})\n* 100",
+			want:  "(sum:app.errors{*} / sum:app.requests{*}) * 100",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ast, err := parser.Parse(tt.query)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, ast.String())
+		})
+	}
+
+	t.Run("the other parsers", func(t *testing.T) {
+		query := "sum:app.errors{env:a\n AND k:b}.as_count()"
+		want := "sum:app.errors{env:a AND k:b}.as_count()"
+
+		mq, err := NewMetricQueryParser().Parse(query)
+		require.NoError(t, err)
+		assert.Equal(t, want, mq.String())
+
+		gq, err := NewGenericParser().Parse(query)
+		require.NoError(t, err)
+		assert.Equal(t, want, gq.String())
+
+		mm, err := NewMetricMonitorParser().Parse("avg(last_5m):" + query + "\n> 1")
+		require.NoError(t, err)
+		assert.Equal(t, "avg(last_5m):"+want+" > 1", mm.String())
+	})
+}

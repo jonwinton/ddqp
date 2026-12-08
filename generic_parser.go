@@ -17,8 +17,8 @@ type GenericQuery struct {
 
 // Parse sanitizes the query string and returns the AST and any error.
 func (gp *GenericParser) Parse(query string) (*GenericQuery, error) {
-	// the parser doesn't handle queries that are split up across multiple lines
-	sanitized := strings.ReplaceAll(query, "\n", "")
+	// a line break separates tokens, as a space does
+	sanitized := strings.ReplaceAll(query, "\n", " ")
 
 	// Prefer MetricQuery parsing first because '*' '-' '/' are valid inside identifiers/filters
 	mqp := NewMetricQueryParser()
