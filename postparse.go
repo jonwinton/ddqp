@@ -1,13 +1,33 @@
 package ddqp
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 )
 
-// finishParse completes a tree that parsed from query: it sets the source text
-// of every call term.
+// ErrGroupClausePosition is returned for a function call that has a group
+// clause, such as "{host}", before its last positional argument. A group clause
+// is the trailing argument of a call, so a query that places it earlier has no
+// reading that keeps its place, and the parser refuses it.
+var ErrGroupClausePosition = errors.New("ddqp: a group clause must be the last positional argument of a call")
+
+// finishParse completes a tree that parsed from query: it refuses a group
+// clause that is not the last positional argument of its call, and it sets the
+// source text of every call term.
 func finishParse(v reflect.Value, query string) error {
+	if err := walkAST(v, func(node reflect.Value) error {
+		if call, ok := addrOf[ExpressionAggregatorFuction](node); ok {
+			for i, arg := range call.More {
+				if arg != nil && arg.Group != nil && i != len(call.More)-1 {
+					return ErrGroupClausePosition
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	return walkAST(v, func(node reflect.Value) error {
 		if call, ok := addrOf[FilterCall](node); ok {
 			call.Raw = callSource(call, query)

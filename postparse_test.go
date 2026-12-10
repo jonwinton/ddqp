@@ -42,3 +42,32 @@ func Test_Filter_CallTermKeepsItsSourceSpelling(t *testing.T) {
 	require.NotNil(t, last.Call)
 	assert.Equal(t, "exists(!!tag)", last.Call.Text())
 }
+
+// Test_Expression_GroupClauseMustBeTheLastPositionalArgument checks that a group
+// clause that is followed by another positional argument is refused.
+func Test_Expression_GroupClauseMustBeTheLastPositionalArgument(t *testing.T) {
+	for _, query := range []string{
+		"f(sum:m{*}, {host}, sum:n{*})",
+		"f(sum:m{*}, {host}, 'a')",
+		"f(sum:m{*}, {host}, 3)",
+		"f(sum:m{*}, {host}, {env})",
+		"f(sum:m{*}, sum:n{*}, {host}, sum:p{*})",
+	} {
+		t.Run(query, func(t *testing.T) {
+			_, err := NewMetricExpressionParser().Parse(query)
+			assert.ErrorIs(t, err, ErrGroupClausePosition)
+		})
+	}
+	for _, query := range []string{
+		"f(sum:m{*}, sum:n{*}, {host})",
+		"f(sum:m{*}, 'a', {host})",
+		"f(sum:m{*}, {host}, direction='both')",
+		"f(sum:m{*}, {host})",
+		"g(f(sum:m{*}, {host}), sum:n{*})",
+	} {
+		t.Run(query, func(t *testing.T) {
+			_, err := NewMetricExpressionParser().Parse(query)
+			assert.NoError(t, err)
+		})
+	}
+}
