@@ -45,5 +45,5 @@ func (mmp *MetricMonitorParser) Parse(query string) (*MetricMonitor, error) {
 	// a line break separates tokens, as a space does
 	sanitized := strings.ReplaceAll(query, "\n", " ")
 	// return the raw parsed outpu
-	return mmp.parser.ParseString("", sanitized)
+	return parseKeywordSafe(mmp.parser, sanitized)
 }

@@ -2,6 +2,7 @@ package ddqp
 
 import (
 	"io"
+	"strings"
 
 	"github.com/alecthomas/participle/v2/lexer"
 )
@@ -40,16 +41,25 @@ var statefulLex = lexer.MustStateful(lexer.Rules{
 	),
 })
 
-// colonWordName is the token type of a word such as "or" or "in" that directly
-// follows a colon inside a filter, as in the value "prefix:or". Such a word is
-// part of a value. A word set apart by whitespace, as in "x:a OR y:b", is an
-// operator and stays an Ident.
+// colonWordName is the token type of an AND, OR, NOT or IN, in any mix of upper
+// and lower case, that directly follows a colon inside a filter, as in the
+// value "prefix:or". Such a word is part of a value. A word set apart by
+// whitespace, as in "x:a OR y:b", is an operator and stays an Ident.
 const colonWordName = "ColonWord"
 
-var colonWords = map[string]bool{
-	"AND": true, "OR": true, "NOT": true, "IN": true,
-	"and": true, "or": true, "not": true, "in": true,
-}
+// The token types of an operator word in a mix of upper and lower case, as in
+// the "And" of "a:b And c:d". The lexer marks such a word where an operator
+// could stand, and leaves it to the grammar to decide whether it is the
+// operator or a key, a value or a bare tag spelled like one. The all-upper and
+// all-lower spellings are plain words the grammar reads by their value.
+const (
+	mixedAndName = "MixAnd"
+	mixedOrName  = "MixOr"
+	mixedNotName = "MixNot"
+	mixedInName  = "MixIn"
+)
+
+var mixedWordNames = []string{mixedAndName, mixedOrName, mixedNotName, mixedInName}
 
 // lex is the primary lexer for all parsers. It wraps statefulLex and retypes
 // the operator words that touch a preceding colon inside "{...}".
@@ -69,6 +79,9 @@ func (d colonWordDefinition) Symbols() map[string]lexer.TokenType {
 		}
 	}
 	symbols[colonWordName] = next
+	for i, name := range mixedWordNames {
+		symbols[name] = next + 1 + lexer.TokenType(i)
+	}
 	return symbols
 }
 
@@ -90,20 +103,28 @@ func (d colonWordDefinition) LexString(filename string, s string) (lexer.Lexer, 
 
 func (d colonWordDefinition) wrap(inner lexer.Lexer) lexer.Lexer {
 	symbols := d.Definition.Symbols()
-	return &colonWordLexer{
+	l := &colonWordLexer{
+		mixed:     map[string]lexer.TokenType{},
 		inner:     inner,
 		ident:     symbols["Ident"],
 		punct:     symbols["Punct"],
 		closeTok:  symbols["Close"],
 		filterID:  symbols["FilterIdent"],
+		str:       symbols["String"],
+		num:       symbols["Float"],
 		colonWord: d.Symbols()[colonWordName],
 	}
+	for _, name := range mixedWordNames {
+		l.mixed[operatorOf(strings.TrimPrefix(name, "Mix"))] = d.Symbols()[name]
+	}
+	return l
 }
 
 type colonWordLexer struct {
 	inner                  lexer.Lexer
 	ident, punct, closeTok lexer.TokenType
 	colonWord, filterID    lexer.TokenType
+	str, num               lexer.TokenType
 	// pending holds tokens that were read ahead and not yet returned.
 	pending      []lexer.Token
 	depth        int
@@ -113,6 +134,9 @@ type colonWordLexer struct {
 	// says whether there is a prev.
 	prev, prev2 lexer.Token
 	started     bool
+	// mixed maps AND, OR, NOT and IN to the token type of that word in a mix
+	// of cases.
+	mixed map[string]lexer.TokenType
 
 	// The fields below tell a tag separator from any other colon. A colon is
 	// a plain tag separator when it follows a tag key: a word at the start of
@@ -151,6 +175,7 @@ var operatorWords = map[string]bool{"AND": true, "OR": true, "and": true, "or": 
 // tok directly follows a colon, which makes a word part of a value.
 func (l *colonWordLexer) track(tok lexer.Token, touchesColon bool) {
 	wasKey, wasIn := l.keyCand, l.afterIn
+	keyPosBefore := l.keyPos
 	l.keyCand, l.afterIn, l.prevColonPlain = false, false, false
 
 	isWord := tok.Type == l.ident && !touchesColon
@@ -178,6 +203,15 @@ func (l *colonWordLexer) track(tok lexer.Token, touchesColon bool) {
 	case tok.Type == l.punct && tok.Value == ":":
 		l.keyPos = false
 		l.prevColonPlain = wasKey
+	case l.isMixed(tok) && l.mixedOp(tok) == "IN":
+		l.keyCand, l.keyPos, l.afterIn = keyPosBefore, false, true
+	case l.isMixed(tok) && l.mixedOp(tok) == "NOT":
+		l.keyCand = keyPosBefore
+	case l.isMixed(tok):
+		// An AND or OR. It is an operator or a key, and either way a tag
+		// may follow.
+		l.keyCand = keyPosBefore
+		l.keyPos = !l.inList()
 	case isWord && operatorWords[tok.Value]:
 		l.keyPos = !l.inList()
 	case isWord && (tok.Value == "NOT" || tok.Value == "not"):
@@ -357,10 +391,122 @@ func (l *colonWordLexer) splitTemplateKey(tok lexer.Token) lexer.Token {
 		return tok
 	}
 	next := ahead[0]
-	if (next.Type == l.punct && next.Value == ":" && next.Pos.Offset == tok.Pos.Offset+len(tok.Value)) || l.isKey(ahead) {
+	if (next.Type == l.punct && next.Value == ":" && next.Pos.Offset == tok.Pos.Offset+len(tok.Value)) || followsIn(ahead) {
 		tok.Type = l.ident
 	}
 	return tok
+}
+
+// operatorOf returns "AND", "OR", "NOT" or "IN" when word is one of them in any
+// mix of upper and lower case, and "" otherwise.
+func operatorOf(word string) string {
+	switch up := strings.ToUpper(word); up {
+	case "AND", "OR", "NOT", "IN":
+		return up
+	}
+	return ""
+}
+
+// exactOperatorOf is operatorOf for the two spellings the grammar reads by
+// itself, "AND" and "and". A word in any other mix of cases that the lexer left
+// as it is was found to be a key, a value, a list item or a bare tag.
+func exactOperatorOf(word string) string {
+	if op := operatorOf(word); op != "" && (word == op || word == strings.ToLower(op)) {
+		return op
+	}
+	return ""
+}
+
+// endsOperand reports whether tok ends an operand: a key, a value, a wildcard
+// or a closed group. An "AND" or "or" does not, because the grammar reads it as
+// an operator. A word in a mix of cases does when the lexer left it as it is,
+// because it was not read as an operator.
+func (l *colonWordLexer) endsOperand(tok lexer.Token) bool {
+	switch tok.Type {
+	case l.ident:
+		return exactOperatorOf(tok.Value) == ""
+	case l.filterID, l.colonWord, l.str, l.num:
+		return true
+	}
+	if l.isMixed(tok) {
+		return true
+	}
+	switch tok.Type {
+	case l.closeTok:
+		return tok.Value == ")"
+	case l.punct:
+		return tok.Value == "*"
+	}
+	return false
+}
+
+// peek returns the next n tokens without consuming them.
+func (l *colonWordLexer) peek(n int) []lexer.Token {
+	var toks []lexer.Token
+	for len(toks) < n {
+		tok, err := l.read()
+		if err != nil {
+			break
+		}
+		toks = append(toks, tok)
+	}
+	l.pending = append(append([]lexer.Token{}, toks...), l.pending...)
+	return toks
+}
+
+// followsIn reports whether ahead starts with IN or NOT IN in any mix of cases.
+// A template variable before them is a tag key, as in "{$v IN (x)}".
+func followsIn(ahead []lexer.Token) bool {
+	switch operatorOf(ahead[0].Value) {
+	case "IN":
+		return true
+	case "NOT":
+		return len(ahead) > 1 && operatorOf(ahead[1].Value) == "IN"
+	}
+	return false
+}
+
+// isMixed reports whether tok is an operator word in a mix of cases.
+func (l *colonWordLexer) isMixed(tok lexer.Token) bool {
+	return l.mixedOp(tok) != ""
+}
+
+// mixedOp returns the operator a token of a mixed-case type stands for.
+func (l *colonWordLexer) mixedOp(tok lexer.Token) string {
+	for op, typ := range l.mixed {
+		if tok.Type == typ {
+			return op
+		}
+	}
+	return ""
+}
+
+// mixedType returns the token type of word when it may be an operator in this
+// place, and false otherwise. Only the place before the word is read here:
+// whether the word is the operator or a key, a value or a bare tag is up to
+// the grammar, which sees what follows it.
+//
+//   - AND and OR follow an operand.
+//   - NOT follows an operand or a key, an AND or an OR, or starts a tag.
+//   - IN follows a key, which only the grammar knows, so it is always marked.
+func (l *colonWordLexer) mixedType(word string) (lexer.TokenType, bool) {
+	op := operatorOf(word)
+	if op == "" || word == op || word == strings.ToLower(op) {
+		return 0, false
+	}
+	fits := true
+	switch op {
+	case "AND", "OR":
+		fits = l.started && l.endsOperand(l.prev)
+	case "NOT":
+		prevOp := ""
+		if l.started && l.prev.Type == l.ident {
+			prevOp = exactOperatorOf(l.prev.Value)
+		}
+		start := l.started && l.prev.Type == l.punct && (l.prev.Value == "{" || l.prev.Value == "," || l.prev.Value == "(")
+		fits = l.keyCand || l.started && l.endsOperand(l.prev) || prevOp == "AND" || prevOp == "OR" || start
+	}
+	return l.mixed[op], fits
 }
 
 func (l *colonWordLexer) next() (lexer.Token, error) {
@@ -369,6 +515,11 @@ func (l *colonWordLexer) next() (lexer.Token, error) {
 		return tok, err
 	}
 	touchesColon := l.prevColon && tok.Pos.Offset == l.prevColonEnd
+	if tok.Type == l.ident && !touchesColon && l.depth > 0 && !l.inInList() {
+		if typ, fits := l.mixedType(tok.Value); fits {
+			tok.Type = typ
+		}
+	}
 	if tok.Type == l.ident && !touchesColon && l.inInList() && (tok.Value == "IN" || tok.Value == "in") {
 		// "in" in "c IN (au, in)" is a value, not the operator.
 		tok.Type = l.colonWord
@@ -395,7 +546,7 @@ func (l *colonWordLexer) next() (lexer.Token, error) {
 	case tok.Type == l.punct && tok.Value == ":":
 		l.prevColon = true
 		l.prevColonEnd = tok.Pos.Offset + 1
-	case tok.Type == l.ident && touchesColon && l.depth > 0 && colonWords[tok.Value]:
+	case tok.Type == l.ident && touchesColon && l.depth > 0 && operatorOf(tok.Value) != "":
 		tok.Type = l.colonWord
 	case tok.Type == l.punct && plainValue && l.depth > 0 && (tok.Value == "-" || tok.Value == "/"):
 		// A lone "-" or "/" after a tag separator, as in "code:-", is a whole

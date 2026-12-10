@@ -67,7 +67,7 @@ type Query struct {
 	MetricName string        `parser:"@Ident( @'.' @Ident)*"`
 	Filters    *MetricFilter `parser:"'{' @@ '}'"`
 	By         string        `parser:"('by')?"`
-	Grouping   []string      `parser:"( '{' ( @(Ident|'*') ( ',' @(Ident|'*') )* ) '}' )?"`
+	Grouping   []string      `parser:"( '{' ( @(Ident|MixAnd|MixOr|MixNot|MixIn|'*') ( ',' @(Ident|MixAnd|MixOr|MixNot|MixIn|'*') )* ) '}' )?"`
 	Function   []*Function   `parser:"( '.' @@ ( '.' @@ )* )?"`
 }
 
@@ -145,5 +145,5 @@ func (mqp *MetricQueryParser) Parse(query string) (*MetricQuery, error) {
 	// a line break separates tokens, as a space does
 	sanitized := strings.ReplaceAll(query, "\n", " ")
 	// return the raw parsed outpu
-	return mqp.parser.ParseString("", sanitized)
+	return parseKeywordSafe(mqp.parser, sanitized)
 }

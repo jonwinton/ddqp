@@ -126,7 +126,7 @@ type FunctionArg struct {
 type GroupClause struct {
 	Pos lexer.Position
 
-	Keys []string `parser:"'{' ( @(Ident | '*') ( ',' @(Ident | '*') )* )? '}'"`
+	Keys []string `parser:"'{' ( @(Ident | MixAnd | MixOr | MixNot | MixIn | '*') ( ',' @(Ident | MixAnd | MixOr | MixNot | MixIn | '*') )* )? '}'"`
 }
 
 func (g *GroupClause) String() string {
@@ -274,7 +274,7 @@ func (mep *MetricExpressionParser) Parse(expr string) (*MetricExpression, error)
 	// a line break separates tokens, as a space does
 	sanitized := strings.ReplaceAll(expr, "\n", " ")
 	// return the raw parsed outpu
-	return mep.parser.ParseString("", sanitized)
+	return parseKeywordSafe(mep.parser, sanitized)
 }
 
 // MetricExpressionFormula breaks down a query into its formulaic parts
