@@ -38,7 +38,7 @@ func joinParams(params []*Param) string {
 type Param struct {
 	GroupedFilter *GroupedFilter        ` "(" @@ ")"`
 	Separator     *FilterValueSeparator `| @@`
-	Call          *FilterCall           `| (?= "!"? Ident "(") @@`
+	Call          *FilterCall           `| (?= "!"? "exists":Ident "(") @@`
 	BareTag       *BareTag              `| (?= "!"? (Ident | FilterIdent | MixAnd | MixOr | MixNot | MixIn) ( "," | "}" | ")" | "AND":Ident | "OR":Ident | "and":Ident | "or":Ident | (MixAnd | MixOr) (?= (Ident | FilterIdent | String | Float | Int | MixAnd | MixOr | MixNot | MixIn | "!" | "(" | "*")) | EOF )) @@`
 	SimpleFilter  *SimpleFilter         `| @@`
 	Asterisk      bool                  `| @"*"`

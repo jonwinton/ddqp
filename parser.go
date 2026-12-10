@@ -1,11 +1,38 @@
 package ddqp
 
 import (
+	"errors"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/alecthomas/participle/v2/lexer"
 )
+
+// stringPattern is the pattern of the String token, a quoted literal.
+const stringPattern = `"(\\"|[^"])*"|'[^']*'`
+
+var stringLiteral = regexp.MustCompile(stringPattern)
+
+// ErrQuotedLineBreak is returned for an input where a quoted literal holds a line
+// break (LF or CR). The parsers read a line break as a space, which would change
+// the literal, so such an input is refused as a whole.
+var ErrQuotedLineBreak = errors.New("ddqp: a quoted literal must not contain a line break")
+
+// refuseQuotedLineBreak checks the raw input, before any line break is
+// normalized. A quote can only start a token, so the literals found here are the
+// String tokens the lexer reads.
+func refuseQuotedLineBreak(raw string) error {
+	if !strings.ContainsAny(raw, "\n\r") {
+		return nil
+	}
+	for _, lit := range stringLiteral.FindAllString(raw, -1) {
+		if strings.ContainsAny(lit, "\n\r") {
+			return ErrQuotedLineBreak
+		}
+	}
+	return nil
+}
 
 // lexRules returns the token rules shared by every lexer state.
 //
@@ -13,7 +40,7 @@ import (
 // afterClose. In the "AfterClose" state it pops back to "Root".
 func lexRules(afterOperand, afterClose lexer.Action) []lexer.Rule {
 	return []lexer.Rule{
-		{Name: "String", Pattern: `"(\\"|[^"])*"|'[^']*'`, Action: afterOperand},
+		{Name: "String", Pattern: stringPattern, Action: afterOperand},
 		{Name: "SpaceAggregatorCondition", Pattern: `v:[ \t]*v[ \t]*[<>=]+[ \t]*-?([0-9]*[.])?[0-9]+`, Action: afterOperand},
 		{Name: "ComparisonOperator", Pattern: `:>[=]?|:<[=]?|:~`, Action: afterOperand},
 		{Name: "Ident", Pattern: `[a-zA-Z0-9_][\w\d\-\*\./$]*`, Action: afterOperand},

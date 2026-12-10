@@ -44,7 +44,7 @@ func Test_Filter_EveryMixedCaseSequenceIsReadLikeItsUpperCaseTwinOrRefused(t *te
 func checkMixedSequence(t *testing.T, parser *MetricQueryParser, filter string, counts map[string]int) {
 	t.Helper()
 	query := "sum:m{" + filter + "}"
-	twinQuery, mixed := upperTwin(query)
+	twinQuery, mixed := upperTwin(query, nil)
 	if !mixed {
 		return
 	}

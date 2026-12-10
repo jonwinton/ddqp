@@ -24,10 +24,28 @@ func isMixedKeyword(word string) bool {
 	return op != "" && word != op && word != strings.ToLower(op)
 }
 
+// span is a range of byte offsets in the query, start included and end not.
+type span struct{ start, end int }
+
+// callSpans returns the source range of every call term in the tree. A word
+// inside a call is an argument, never a keyword.
+func callSpans(v reflect.Value) []span {
+	var spans []span
+	_ = walkAST(v, func(node reflect.Value) error {
+		if call, ok := addrOf[FilterCall](node); ok {
+			spans = append(spans, span{call.Pos.Offset, call.EndPos.Offset})
+		}
+		return nil
+	})
+	return spans
+}
+
 // upperTwin returns the query with every mixed-case keyword word inside a
-// "{...}" written in upper case. mixed says whether there was such a word. Any
-// lexer error gives no twin: the parse that follows reports it.
-func upperTwin(query string) (twin string, mixed bool) {
+// "{...}" written in upper case, except a word inside one of skip, which is
+// the argument of a call, and a word inside a quoted string, which the lexer
+// reads as one token with its quotes. mixed says whether there was such a word.
+// Any lexer error gives no twin: the parse that follows reports it.
+func upperTwin(query string, skip []span) (twin string, mixed bool) {
 	lx, err := lex.Lex("", strings.NewReader(query))
 	if err != nil {
 		return "", false
@@ -53,7 +71,7 @@ func upperTwin(query string) (twin string, mixed bool) {
 			depth++
 		case tok.Type == closeTok && tok.Value == "}" && depth > 0:
 			depth--
-		case depth > 0 && isMixedKeyword(tok.Value):
+		case depth > 0 && isMixedKeyword(tok.Value) && !inSpans(tok.Pos.Offset, skip):
 			end := tok.Pos.Offset + len(tok.Value)
 			if end > len(out) || string(out[tok.Pos.Offset:end]) != tok.Value {
 				return "", false
@@ -63,6 +81,15 @@ func upperTwin(query string) (twin string, mixed bool) {
 		}
 	}
 	return string(out), mixed
+}
+
+func inSpans(offset int, spans []span) bool {
+	for _, s := range spans {
+		if offset >= s.start && offset < s.end {
+			return true
+		}
+	}
+	return false
 }
 
 // parseKeywordSafe parses query with parser. When the query has a keyword in
@@ -79,23 +106,28 @@ func parseKeywordSafe[T any](parser *participle.Parser[T], query string) (*T, er
 	if err != nil {
 		return nil, err
 	}
-	if twinQuery, mixed := upperTwin(query); mixed {
-		twin, err := parser.ParseString("", twinQuery)
-		if err != nil || !sameApartFromKeywordCase(reflect.ValueOf(got), reflect.ValueOf(twin)) {
-			return nil, ErrAmbiguousKeyword
-		}
-	}
 	if err := finishParse(reflect.ValueOf(got), query); err != nil {
 		return nil, err
+	}
+	if twinQuery, mixed := upperTwin(query, callSpans(reflect.ValueOf(got))); mixed {
+		twin, err := parser.ParseString("", twinQuery)
+		if err != nil || finishParse(reflect.ValueOf(twin), twinQuery) != nil ||
+			!sameApartFromKeywordCase(reflect.ValueOf(got), reflect.ValueOf(twin)) {
+			return nil, ErrAmbiguousKeyword
+		}
 	}
 	return got, nil
 }
 
 var lexPositionType = reflect.TypeOf(lexer.Position{})
 
-// sameApartFromKeywordCase compares two ASTs. Positions are ignored, and two
-// strings are the same when they are equal, or when they are the same keyword
-// word in different cases.
+// sameApartFromKeywordCase compares two finished ASTs, after the source text of
+// every call term is set. Positions are ignored. Two strings are the same when
+// they are equal. The one exception is two strings that are both AND, OR, NOT or
+// IN, in any case, which are the same keyword written in different cases: the
+// tree holds the word the operator or the keyword-named key was written with.
+// A string that is not such a word, for instance a quoted value or the text of a
+// call, is compared byte for byte.
 func sameApartFromKeywordCase(a, b reflect.Value) bool {
 	if a.Kind() != b.Kind() || a.Type() != b.Type() {
 		return false
@@ -128,7 +160,7 @@ func sameApartFromKeywordCase(a, b reflect.Value) bool {
 		return true
 	case reflect.String:
 		x, y := a.String(), b.String()
-		return strings.EqualFold(x, y)
+		return x == y || operatorOf(x) != "" && operatorOf(x) == operatorOf(y)
 	case reflect.Bool:
 		return a.Bool() == b.Bool()
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:

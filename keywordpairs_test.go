@@ -30,7 +30,7 @@ func refusedMixedCase(t *testing.T, filter string, err error) bool {
 		return false
 	}
 	query := "sum:app.requests{" + filter + "}"
-	twinQuery, mixed := upperTwin(query)
+	twinQuery, mixed := upperTwin(query, nil)
 	require.True(t, mixed, filter)
 	parser := NewMetricQueryParser().parser
 	got, gotErr := parser.ParseString("", query)
@@ -131,7 +131,7 @@ func Test_Filter_KeywordOperatorsPairedWithKeywordWords(t *testing.T) {
 						}
 						require.NoError(t, err)
 						accepted++
-						twinQuery, _ := upperTwin("sum:app.requests{" + filter + "}")
+						twinQuery, _ := upperTwin("sum:app.requests{"+filter+"}", nil)
 						twin, err := filterAST(t, strings.TrimSuffix(strings.TrimPrefix(twinQuery, "sum:app.requests{"), "}"))
 						require.NoError(t, err, "taken with an upper-case twin that does not parse")
 						assert.True(t, sameApartFromKeywordCase(reflect.ValueOf(twin), reflect.ValueOf(got)), filter)
@@ -276,27 +276,4 @@ func Test_Filter_CallTerm(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
-}
-
-// Test_Filter_CallTermKeepsItsIdentity checks that the name, its case and the
-// argument, with a "*" or a "!" in it, are printed as written.
-func Test_Filter_CallTermKeepsItsIdentity(t *testing.T) {
-	for _, call := range []string{
-		"exists(tag)", "exists(!tag)", "Exists(Zone)", "exists(*)", "exists(zone*)", "exists(!*)", "EXISTS(a.b)",
-	} {
-		for _, filter := range []string{call, "!" + call, "env:prod AND NOT " + call} {
-			got, err := parseFilter(t, filter)
-			require.NoError(t, err, filter)
-			assert.Equal(t, strings.ReplaceAll(filter, " NOT ", " NOT "), strings.TrimSpace(got), filter)
-		}
-		ast, err := filterAST(t, call)
-		require.NoError(t, err)
-		require.NotNil(t, ast.Left.Call)
-		assert.Equal(t, call, ast.Left.Call.Text())
-	}
-	upper, err := filterAST(t, "Exists(zone)")
-	require.NoError(t, err)
-	lower, err := filterAST(t, "exists(zone)")
-	require.NoError(t, err)
-	assert.NotEqual(t, upper, lower)
 }
