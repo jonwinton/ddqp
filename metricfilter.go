@@ -34,10 +34,11 @@ func joinParams(params []*Param) string {
 }
 
 // Param is one element of a filter. Code that walks the AST must handle every
-// variant, including BareTag.
+// variant, including BareTag and Call.
 type Param struct {
 	GroupedFilter *GroupedFilter        ` "(" @@ ")"`
 	Separator     *FilterValueSeparator `| @@`
+	Call          *FilterCall           `| (?= "!"? Ident "(") @@`
 	BareTag       *BareTag              `| (?= "!"? (Ident | FilterIdent | MixAnd | MixOr | MixNot | MixIn) ( "," | "}" | ")" | "AND":Ident | "OR":Ident | "and":Ident | "or":Ident | (MixAnd | MixOr) (?= (Ident | FilterIdent | String | Float | Int | MixAnd | MixOr | MixNot | MixIn | "!" | "(" | "*")) | EOF )) @@`
 	SimpleFilter  *SimpleFilter         `| @@`
 	Asterisk      bool                  `| @"*"`
@@ -52,6 +53,10 @@ func (p *Param) String() string {
 		return p.GroupedFilter.String()
 	}
 
+	if p.Call != nil {
+		return p.Call.String()
+	}
+
 	if p.BareTag != nil {
 		return p.BareTag.String()
 	}
@@ -61,6 +66,47 @@ func (p *Param) String() string {
 	}
 
 	return p.SimpleFilter.String()
+}
+
+// FilterCall is a term written as a call with one argument, such as
+// "exists(tag)", "!exists(tag)" or "exists(!tag)". The parser does not give it
+// a meaning: the call is kept as written. Raw holds the source text of the call
+// itself, from the name to the closing parenthesis, with its case, spaces, "*",
+// "!" and number spelling, so that two spellings that print alike, such as
+// "exists(!tag)" and "exists(!!tag)", stay apart. Raw is filled once the whole
+// query has parsed.
+type FilterCall struct {
+	Pos lexer.Position
+
+	Negative    bool   `@"!"?`
+	Name        string `@Ident`
+	ArgNegative bool   `"(" @"!"?`
+	Arg         *Value `@@ ")"`
+
+	EndPos lexer.Position
+
+	Raw string
+}
+
+// Text returns the call as written, without the "!" in front of it.
+func (fc *FilterCall) Text() string {
+	if fc.Raw != "" {
+		return fc.Raw
+	}
+	arg := fc.Arg.String()
+	if fc.ArgNegative {
+		arg = "!" + arg
+	}
+
+	return fmt.Sprintf("%s(%s)", fc.Name, arg)
+}
+
+func (fc *FilterCall) String() string {
+	if fc.Negative {
+		return "!" + fc.Text()
+	}
+
+	return fc.Text()
 }
 
 // BareTag is a tag with no value, such as "c" or "!c" in {c, !d}. A template

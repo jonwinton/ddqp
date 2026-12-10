@@ -237,3 +237,66 @@ func Test_Filter_KeywordWordsAwayFromKeywordsAreRead(t *testing.T) {
 		require.ErrorIs(t, err, ErrAmbiguousKeyword, filter)
 	}
 }
+
+// Test_Filter_CallTerm checks a term written as a call, as in "exists(tag)": it
+// is kept as written wherever a tag can stand, and the operators around it keep
+// their meaning.
+func Test_Filter_CallTerm(t *testing.T) {
+	cases := []struct{ filter, printed string }{
+		{"exists(tag)", "exists(tag)"},
+		{"!exists(tag)", "!exists(tag)"},
+		{"env:prod AND NOT exists(tag) AND host:a", "env:prod AND NOT exists(tag) AND host:a"},
+		{"env:prod AND exists(tag)", "env:prod AND exists(tag)"},
+		{"env:prod, exists(tag), host:a", "env:prod, exists(tag), host:a"},
+		{"(exists(tag) OR env:dev) AND host:a", "(exists(tag) OR env:dev) AND host:a"},
+		{"env:prod And Not exists(tag)", "env:prod AND NOT exists(tag)"},
+		{"env:prod exists(tag)", "env:prod exists(tag)"},
+		{"NOT exists(tag) AND env:prod", " NOT exists(tag) AND env:prod"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.filter, func(t *testing.T) {
+			got, err := parseFilter(t, tc.filter)
+			require.NoError(t, err)
+			assert.Equal(t, tc.printed, got)
+		})
+	}
+
+	filter, err := filterAST(t, "env:prod AND NOT exists(tag)")
+	require.NoError(t, err)
+	params := append([]*Param{filter.Left}, filter.Parameters...)
+	require.Len(t, params, 3)
+	require.NotNil(t, params[2].Call)
+	assert.Equal(t, "exists", params[2].Call.Name)
+	assert.False(t, params[2].Call.Negative)
+	assert.Nil(t, params[2].BareTag)
+
+	for _, filter := range []string{"exists()", "exists(tag", "exists(a, b)"} {
+		t.Run("rejects "+filter, func(t *testing.T) {
+			_, err := parseFilter(t, filter)
+			require.Error(t, err)
+		})
+	}
+}
+
+// Test_Filter_CallTermKeepsItsIdentity checks that the name, its case and the
+// argument, with a "*" or a "!" in it, are printed as written.
+func Test_Filter_CallTermKeepsItsIdentity(t *testing.T) {
+	for _, call := range []string{
+		"exists(tag)", "exists(!tag)", "Exists(Zone)", "exists(*)", "exists(zone*)", "exists(!*)", "EXISTS(a.b)",
+	} {
+		for _, filter := range []string{call, "!" + call, "env:prod AND NOT " + call} {
+			got, err := parseFilter(t, filter)
+			require.NoError(t, err, filter)
+			assert.Equal(t, strings.ReplaceAll(filter, " NOT ", " NOT "), strings.TrimSpace(got), filter)
+		}
+		ast, err := filterAST(t, call)
+		require.NoError(t, err)
+		require.NotNil(t, ast.Left.Call)
+		assert.Equal(t, call, ast.Left.Call.Text())
+	}
+	upper, err := filterAST(t, "Exists(zone)")
+	require.NoError(t, err)
+	lower, err := filterAST(t, "exists(zone)")
+	require.NoError(t, err)
+	assert.NotEqual(t, upper, lower)
+}

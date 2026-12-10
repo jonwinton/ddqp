@@ -85,6 +85,9 @@ func parseKeywordSafe[T any](parser *participle.Parser[T], query string) (*T, er
 			return nil, ErrAmbiguousKeyword
 		}
 	}
+	if err := finishParse(reflect.ValueOf(got), query); err != nil {
+		return nil, err
+	}
 	return got, nil
 }
 
