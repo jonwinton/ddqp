@@ -24,6 +24,61 @@ func isMixedKeyword(word string) bool {
 	return op != "" && word != op && word != strings.ToLower(op)
 }
 
+// mayHaveMixedKeyword reports whether query holds a run of letters that is AND,
+// OR, NOT or IN in a mix of upper and lower case. It is a cheap superset test on
+// the raw text: a mixed-case keyword token is always a whole run of letters,
+// because a word that touches another letter is part of a longer word. A query
+// without such a run has no mixed-case keyword, so it needs no upper-case twin.
+func mayHaveMixedKeyword(query string) bool {
+	for i := 0; i < len(query); {
+		if !isASCIILetter(query[i]) {
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(query) && isASCIILetter(query[j]) {
+			j++
+		}
+		if isMixedKeywordRun(query[i:j]) {
+			return true
+		}
+		i = j
+	}
+	return false
+}
+
+// isMixedKeywordRun is isMixedKeyword for a run of ASCII letters, without
+// allocating.
+func isMixedKeywordRun(word string) bool {
+	if len(word) != 2 && len(word) != 3 {
+		return false
+	}
+	var lower [3]byte
+	upper, small := 0, 0
+	for k := 0; k < len(word); k++ {
+		c := word[k]
+		if c >= 'a' {
+			small++
+		} else {
+			upper++
+			c |= 0x20
+		}
+		lower[k] = c
+	}
+	if upper == 0 || small == 0 {
+		return false
+	}
+	switch string(lower[:len(word)]) {
+	case "and", "or", "not", "in":
+		return true
+	}
+	return false
+}
+
+func isASCIILetter(c byte) bool {
+	return c|0x20 >= 'a' && c|0x20 <= 'z'
+}
+
 // span is a range of byte offsets in the query, start included and end not.
 type span struct{ start, end int }
 
@@ -92,8 +147,9 @@ func inSpans(offset int, spans []span) bool {
 	return false
 }
 
-// parseKeywordSafe parses query with parser. When the query has a keyword in
-// mixed case inside a filter, it also parses the query with every such word
+// parseKeywordSafe parses query with parser. A query with no word that could be
+// a keyword in mixed case skips the twin step and costs no second lex. When the
+// query has a keyword in mixed case inside a filter, it also parses the query with every such word
 // written in upper case. The query is accepted only when that upper-case twin
 // parses too and has the same tree, apart from the case of the keyword words.
 // In every other case, including a twin that does not parse, the query is
@@ -108,6 +164,9 @@ func parseKeywordSafe[T any](parser *participle.Parser[T], query string) (*T, er
 	}
 	if err := finishParse(reflect.ValueOf(got), query); err != nil {
 		return nil, err
+	}
+	if !mayHaveMixedKeyword(query) {
+		return got, nil
 	}
 	if twinQuery, mixed := upperTwin(query, callSpans(reflect.ValueOf(got))); mixed {
 		twin, err := parser.ParseString("", twinQuery)

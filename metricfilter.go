@@ -68,20 +68,18 @@ func (p *Param) String() string {
 	return p.SimpleFilter.String()
 }
 
-// FilterCall is a term written as a call with one argument, such as
-// "exists(tag)", "!exists(tag)" or "exists(!tag)". The parser does not give it
-// a meaning: the call is kept as written. Raw holds the source text of the call
-// itself, from the name to the closing parenthesis, with its case, spaces, "*",
-// "!" and number spelling, so that two spellings that print alike, such as
-// "exists(!tag)" and "exists(!!tag)", stay apart. Raw is filled once the whole
-// query has parsed.
+// FilterCall is a term written as a call with one argument, the plain form
+// "exists(tag)" or "!exists(tag)". The parser does not give it a meaning: the
+// call is kept as written. Arg is the tag key, with no "!", "*", quote or
+// space. Raw holds the source text of the call itself, from the name to the
+// closing parenthesis, with its case, so that two spellings that print alike
+// stay apart. Raw is filled once the whole query has parsed.
 type FilterCall struct {
 	Pos lexer.Position
 
-	Negative    bool   `@"!"?`
-	Name        string `@Ident`
-	ArgNegative bool   `"(" @"!"?`
-	Arg         *Value `@@ ")"`
+	Negative bool   `@"!"?`
+	Name     string `@Ident`
+	Arg      string `"(" @(Ident | FilterIdent | ColonWord | MixAnd | MixOr | MixNot | MixIn | Float | ":" | "." | "/")+ ")"`
 
 	EndPos lexer.Position
 
@@ -90,15 +88,7 @@ type FilterCall struct {
 
 // Text returns the call as written, without the "!" in front of it.
 func (fc *FilterCall) Text() string {
-	if fc.Raw != "" {
-		return fc.Raw
-	}
-	arg := fc.Arg.String()
-	if fc.ArgNegative {
-		arg = "!" + arg
-	}
-
-	return fmt.Sprintf("%s(%s)", fc.Name, arg)
+	return fc.Raw
 }
 
 func (fc *FilterCall) String() string {

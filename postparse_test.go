@@ -67,8 +67,11 @@ func Test_Filter_CallTermOutsideThePlainFormIsRefused(t *testing.T) {
 		}
 	}
 
-	// a plain form with a refused neighbour is refused as a whole
+	// a plain form with a refused neighbour is refused as a whole: the grammar
+	// has no place for "!" inside the call, and "*" is refused after the parse
 	_, err := NewMetricQueryParser().Parse("sum:m{exists(tag) AND NOT exists(!tag)}")
+	assert.Error(t, err)
+	_, err = NewMetricQueryParser().Parse("sum:m{exists(tag) AND NOT exists(zone*)}")
 	assert.ErrorIs(t, err, ErrCallForm)
 	_, err = NewMetricQueryParser().Parse("sum:m{exists(\"x\ny\") AND NOT exists(\"x y\")}")
 	assert.Error(t, err)

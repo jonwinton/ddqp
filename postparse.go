@@ -64,7 +64,7 @@ func callSource(call *FilterCall, query string) (string, bool) {
 		}
 		raw = strings.TrimLeft(raw[1:], " \t")
 	}
-	if !callPattern.MatchString(raw) || call.ArgNegative {
+	if !callPattern.MatchString(raw) {
 		return "", false
 	}
 	return raw, true
