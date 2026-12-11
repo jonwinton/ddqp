@@ -99,19 +99,21 @@ func callSpans(v reflect.Value) []span {
 // "{...}" written in upper case, except a word inside one of skip, which is
 // the argument of a call, and a word inside a quoted string, which the lexer
 // reads as one token with its quotes. mixed says whether there was such a word.
-// Any lexer error gives no twin: the parse that follows reports it.
-func upperTwin(query string, skip []span) (twin string, mixed bool) {
+// When the query cannot be lexed again, or a token does not line up with the
+// source text, no twin can be built and the error is ErrAmbiguousKeyword: the
+// real parse has already succeeded by now, so the query is refused and not
+// accepted unchecked.
+func upperTwin(query string, skip []span) (twin string, mixed bool, err error) {
 	lx, err := lex.Lex("", strings.NewReader(query))
 	if err != nil {
-		return "", false
+		return "", false, ErrAmbiguousKeyword
 	}
-	symbols := lex.Symbols()
-	punct, closeTok := symbols["Punct"], symbols["Close"]
+	punct, closeTok := lexDef.syms.punct, lexDef.syms.closeTok
 	var toks []lexer.Token
 	for {
 		tok, err := lx.Next()
 		if err != nil {
-			return "", false
+			return "", false, ErrAmbiguousKeyword
 		}
 		if tok.EOF() {
 			break
@@ -128,15 +130,18 @@ func upperTwin(query string, skip []span) (twin string, mixed bool) {
 			depth--
 		case depth > 0 && isMixedKeyword(tok.Value) && !inSpans(tok.Pos.Offset, skip):
 			end := tok.Pos.Offset + len(tok.Value)
-			if end > len(out) || string(out[tok.Pos.Offset:end]) != tok.Value {
-				return "", false
+			if tok.Pos.Offset < 0 || end > len(out) || string(out[tok.Pos.Offset:end]) != tok.Value {
+				return "", false, ErrAmbiguousKeyword
 			}
 			copy(out[tok.Pos.Offset:end], strings.ToUpper(tok.Value))
 			mixed = true
 		}
 	}
-	return string(out), mixed
+	return string(out), mixed, nil
 }
+
+// buildTwin is upperTwin; a test replaces it to force a twin that cannot be built.
+var buildTwin = upperTwin
 
 func inSpans(offset int, spans []span) bool {
 	for _, s := range spans {
@@ -149,10 +154,11 @@ func inSpans(offset int, spans []span) bool {
 
 // parseKeywordSafe parses query with parser. A query with no word that could be
 // a keyword in mixed case skips the twin step and costs no second lex. When the
-// query has a keyword in mixed case inside a filter, it also parses the query with every such word
-// written in upper case. The query is accepted only when that upper-case twin
+// query has a keyword in mixed case inside a filter, it also parses the query
+// with every such word written in upper case. The query is accepted only when that upper-case twin
 // parses too and has the same tree, apart from the case of the keyword words.
-// In every other case, including a twin that does not parse, the query is
+// In every other case, including a twin that cannot be built and a twin that
+// does not parse, the query is
 // refused with ErrAmbiguousKeyword. The upper-case reading is the one that
 // Datadog and the other spellings share, so a mixed-case query is never read in
 // a way its upper-case twin is not, and no rule about the words next to it
@@ -168,7 +174,11 @@ func parseKeywordSafe[T any](parser *participle.Parser[T], query string) (*T, er
 	if !mayHaveMixedKeyword(query) {
 		return got, nil
 	}
-	if twinQuery, mixed := upperTwin(query, callSpans(reflect.ValueOf(got))); mixed {
+	twinQuery, mixed, err := buildTwin(query, callSpans(reflect.ValueOf(got)))
+	if err != nil {
+		return nil, err
+	}
+	if mixed {
 		twin, err := parser.ParseString("", twinQuery)
 		if err != nil || finishParse(reflect.ValueOf(twin), twinQuery) != nil ||
 			!sameApartFromKeywordCase(reflect.ValueOf(got), reflect.ValueOf(twin)) {

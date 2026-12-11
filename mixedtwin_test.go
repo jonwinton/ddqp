@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Test_MayHaveMixedKeyword checks the raw-text pre-check that lets a query with
@@ -30,10 +31,41 @@ func Test_MayHaveMixedKeywordCoversTheTwin(t *testing.T) {
 		"sum:m{a:b Or c:d}", "sum:m{a:b And Not c:d}", "sum:m{x In (a, b)}", "sum:m{a:Or}", "sum:m{(a:b oR c:d) AND e}",
 		"sum:m{Or, And}", "sum:m{a:b NOt in (x)}",
 	} {
-		if _, mixed := upperTwin(query, nil); mixed {
+		if _, mixed, _ := upperTwin(query, nil); mixed {
 			assert.True(t, mayHaveMixedKeyword(query), query)
 		}
 	}
+}
+
+// Test_UpperTwinThatCannotBeBuiltIsRefused checks that the twin check fails
+// closed: a query with a mixed-case keyword whose upper-case twin cannot be
+// built or compared is refused, and not accepted unchecked.
+func Test_UpperTwinThatCannotBeBuiltIsRefused(t *testing.T) {
+	// the lexer rejects the NUL byte
+	_, _, err := upperTwin("sum:m{a Or b} \x00", nil)
+	require.ErrorIs(t, err, ErrAmbiguousKeyword)
+
+	const query = "sum:m{a:b Or c:d}"
+	_, _, err = upperTwin(query, nil)
+	require.NoError(t, err)
+	_, err = NewMetricQueryParser().Parse(query)
+	require.NoError(t, err)
+
+	// a twin that fails to build, as when a token does not line up with the source
+	orig := buildTwin
+	buildTwin = func(string, []span) (string, bool, error) { return "", false, ErrAmbiguousKeyword }
+	defer func() { buildTwin = orig }()
+
+	_, err = NewMetricQueryParser().Parse(query)
+	assert.ErrorIs(t, err, ErrAmbiguousKeyword)
+	_, err = NewMetricExpressionParser().Parse(query)
+	assert.ErrorIs(t, err, ErrAmbiguousKeyword)
+	_, err = NewMetricMonitorParser().Parse("avg(last_5m):" + query + " > 1")
+	assert.ErrorIs(t, err, ErrAmbiguousKeyword)
+
+	// a plain query never reaches the twin step
+	_, err = NewMetricQueryParser().Parse("sum:m{a:b OR c:d}")
+	assert.NoError(t, err)
 }
 
 // Test_PlainQuerySkipsTheTwinCheck checks that the pre-check costs no

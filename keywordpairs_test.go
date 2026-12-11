@@ -30,7 +30,7 @@ func refusedMixedCase(t *testing.T, filter string, err error) bool {
 		return false
 	}
 	query := "sum:app.requests{" + filter + "}"
-	twinQuery, mixed := upperTwin(query, nil)
+	twinQuery, mixed, _ := upperTwin(query, nil)
 	require.True(t, mixed, filter)
 	parser := NewMetricQueryParser().parser
 	got, gotErr := parser.ParseString("", query)
@@ -131,7 +131,7 @@ func Test_Filter_KeywordOperatorsPairedWithKeywordWords(t *testing.T) {
 						}
 						require.NoError(t, err)
 						accepted++
-						twinQuery, _ := upperTwin("sum:app.requests{"+filter+"}", nil)
+						twinQuery, _, _ := upperTwin("sum:app.requests{"+filter+"}", nil)
 						twin, err := filterAST(t, strings.TrimSuffix(strings.TrimPrefix(twinQuery, "sum:app.requests{"), "}"))
 						require.NoError(t, err, "taken with an upper-case twin that does not parse")
 						assert.True(t, sameApartFromKeywordCase(reflect.ValueOf(twin), reflect.ValueOf(got)), filter)

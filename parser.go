@@ -90,10 +90,45 @@ var mixedWordNames = []string{mixedAndName, mixedOrName, mixedNotName, mixedInNa
 
 // lex is the primary lexer for all parsers. It wraps statefulLex and retypes
 // the operator words that touch a preceding colon inside "{...}".
-var lex lexer.Definition = colonWordDefinition{statefulLex}
+var lex lexer.Definition = lexDef
+
+var lexDef = newColonWordDefinition(statefulLex)
+
+// lexSymbols holds the token types the lexer wrapper needs. They are looked up
+// once, when the lexer is defined, and only read after that.
+type lexSymbols struct {
+	ident, punct, closeTok, filterID, str, num, colonWord lexer.TokenType
+	// mixedTypes maps AND, OR, NOT and IN to the token type of that word in a
+	// mix of cases, and mixedOps maps it back.
+	mixedTypes map[string]lexer.TokenType
+	mixedOps   map[lexer.TokenType]string
+}
 
 type colonWordDefinition struct {
 	lexer.Definition
+	syms lexSymbols
+}
+
+func newColonWordDefinition(inner lexer.Definition) colonWordDefinition {
+	d := colonWordDefinition{Definition: inner}
+	all := d.Symbols()
+	d.syms = lexSymbols{
+		ident:      all["Ident"],
+		punct:      all["Punct"],
+		closeTok:   all["Close"],
+		filterID:   all["FilterIdent"],
+		str:        all["String"],
+		num:        all["Float"],
+		colonWord:  all[colonWordName],
+		mixedTypes: map[string]lexer.TokenType{},
+		mixedOps:   map[lexer.TokenType]string{},
+	}
+	for _, name := range mixedWordNames {
+		op := operatorOf(strings.TrimPrefix(name, "Mix"))
+		d.syms.mixedTypes[op] = all[name]
+		d.syms.mixedOps[all[name]] = op
+	}
+	return d
 }
 
 func (d colonWordDefinition) Symbols() map[string]lexer.TokenType {
@@ -129,22 +164,18 @@ func (d colonWordDefinition) LexString(filename string, s string) (lexer.Lexer, 
 }
 
 func (d colonWordDefinition) wrap(inner lexer.Lexer) lexer.Lexer {
-	symbols := d.Definition.Symbols()
-	l := &colonWordLexer{
-		mixed:     map[string]lexer.TokenType{},
-		inner:     inner,
-		ident:     symbols["Ident"],
-		punct:     symbols["Punct"],
-		closeTok:  symbols["Close"],
-		filterID:  symbols["FilterIdent"],
-		str:       symbols["String"],
-		num:       symbols["Float"],
-		colonWord: d.Symbols()[colonWordName],
+	return &colonWordLexer{
+		inner:      inner,
+		ident:      d.syms.ident,
+		punct:      d.syms.punct,
+		closeTok:   d.syms.closeTok,
+		filterID:   d.syms.filterID,
+		str:        d.syms.str,
+		num:        d.syms.num,
+		colonWord:  d.syms.colonWord,
+		mixed:      d.syms.mixedTypes,
+		mixedNames: d.syms.mixedOps,
 	}
-	for _, name := range mixedWordNames {
-		l.mixed[operatorOf(strings.TrimPrefix(name, "Mix"))] = d.Symbols()[name]
-	}
-	return l
 }
 
 type colonWordLexer struct {
@@ -162,8 +193,9 @@ type colonWordLexer struct {
 	prev, prev2 lexer.Token
 	started     bool
 	// mixed maps AND, OR, NOT and IN to the token type of that word in a mix
-	// of cases.
-	mixed map[string]lexer.TokenType
+	// of cases, and mixedNames maps it back. Both are shared and read only.
+	mixed      map[string]lexer.TokenType
+	mixedNames map[lexer.TokenType]string
 
 	// The fields below tell a tag separator from any other colon. A colon is
 	// a plain tag separator when it follows a tag key: a word at the start of
@@ -500,12 +532,7 @@ func (l *colonWordLexer) isMixed(tok lexer.Token) bool {
 
 // mixedOp returns the operator a token of a mixed-case type stands for.
 func (l *colonWordLexer) mixedOp(tok lexer.Token) string {
-	for op, typ := range l.mixed {
-		if tok.Type == typ {
-			return op
-		}
-	}
-	return ""
+	return l.mixedNames[tok.Type]
 }
 
 // mixedType returns the token type of word when it may be an operator in this
