@@ -26,9 +26,9 @@ func (o *Operator) Capture(s []string) error {
 
 type ExprValue struct {
 	Subexpression         *MetricExpression            `  "(" @@ ")"`
-	ExprAggregatorFuction *ExpressionAggregatorFuction `| @@`
+	ExprAggregatorFuction *ExpressionAggregatorFuction `| (?! Ident "(" SpaceAggregatorCondition) @@`
 	MetricQuery           *MetricQuery                 `| @@`
-	Number                *float64                     `| @Ident`
+	Number                *float64                     `| @(Ident | Float)`
 }
 
 func (expr *ExprValue) GetQueries() []string {
@@ -50,7 +50,10 @@ func (expr *ExprValue) GetQueries() []string {
 }
 
 type Factor struct {
-	Base *ExprValue `@@`
+	// Negative is set when the factor starts with a minus, as in "-1 * x" and
+	// "-diff(x)".
+	Negative bool       `@"-"?`
+	Base     *ExprValue `@@`
 }
 
 func (f *Factor) GetQueries() []string {
@@ -91,9 +94,53 @@ type MetricExpression struct {
 type ExpressionAggregatorFuction struct {
 	Pos lexer.Position
 
-	Name string             `parser:"@Ident '('"`
-	Body *GroupedExpression `parser:"@@"`
-	Args []*Value           `parser:"( ',' @@ )* ')'"`
+	Name string `parser:"@Ident '('"`
+	// Body is the first argument, nil for a call with no arguments. Every later
+	// argument needs a Body before it, so "fn(,1)" is not a call.
+	Body *GroupedExpression `parser:"( @@"`
+	// Args are the literal arguments right after Body. The first argument that
+	// is not a literal ends them.
+	Args []*Value `parser:"( ',' (?! Ident '=') (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@ )*"`
+	// More are the positional arguments from the first one that is not a
+	// literal, such as the second query of max(a{*}, b{*}), in order.
+	More []*FunctionArg `parser:"( ',' (?! Ident '=') @@ )*"`
+	// KwArgs are the keyword arguments, such as direction='both', which follow the positional arguments.
+	KwArgs []*KeywordArg `parser:"( ',' @@ )* )? ')'"`
+}
+
+// FunctionArg is a positional argument of an ExpressionAggregatorFuction after
+// its literal ones. Exactly one field is set.
+type FunctionArg struct {
+	Pos lexer.Position
+
+	// Group is a group clause such as { host, env } or { * }.
+	Group *GroupClause `parser:"@@"`
+	// Value is a literal, such as 'p99' or 0.
+	Value *Value `parser:"| (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@"`
+	// Expr is an expression, such as sum:m{*} or abs(a - b).
+	Expr *GroupedExpression `parser:"| @@"`
+}
+
+// GroupClause is the "{ host, env }" that names the tags a function groups by.
+// A "*" key means every tag.
+type GroupClause struct {
+	Pos lexer.Position
+
+	Keys []string `parser:"'{' ( @(Ident | MixAnd | MixOr | MixNot | MixIn | '*') ( ',' @(Ident | MixAnd | MixOr | MixNot | MixIn | '*') )* )? '}'"`
+}
+
+func (g *GroupClause) String() string {
+	return "{" + strings.Join(g.Keys, ",") + "}"
+}
+
+func (a *FunctionArg) String() string {
+	switch {
+	case a.Group != nil:
+		return a.Group.String()
+	case a.Value != nil:
+		return a.Value.String()
+	}
+	return a.Expr.String()
 }
 
 type GroupedExpression struct {
@@ -166,8 +213,10 @@ func (expr *ExprValue) String() string {
 }
 
 func (f *Factor) String() string {
-	out := f.Base.String()
-	return out
+	if f.Negative {
+		return "-" + f.Base.String()
+	}
+	return f.Base.String()
 }
 
 func (o *OpFactor) String() string {
@@ -191,15 +240,20 @@ func (me *MetricExpression) String() string {
 }
 
 func (me *ExpressionAggregatorFuction) String() string {
-	args := []string{}
+	parts := []string{}
+	if me.Body != nil {
+		parts = append(parts, me.Body.String())
+	}
 	for _, v := range me.Args {
-		args = append(args, v.String())
+		parts = append(parts, v.String())
 	}
-	argTail := ""
-	if len(args) > 0 {
-		argTail = ", " + strings.Join(args, ", ")
+	for _, a := range me.More {
+		parts = append(parts, a.String())
 	}
-	return fmt.Sprintf("%s(%s%s)", me.Name, me.Body.String(), argTail)
+	for _, kw := range me.KwArgs {
+		parts = append(parts, kw.String())
+	}
+	return fmt.Sprintf("%s(%s)", me.Name, strings.Join(parts, ", "))
 }
 
 func (ge *GroupedExpression) String() string {
@@ -217,10 +271,14 @@ type MetricExpressionParser struct {
 
 // Parse sanitizes the query string and returns the AST and any error.
 func (mep *MetricExpressionParser) Parse(expr string) (*MetricExpression, error) {
-	// the parser doesn't handle queries that are split up across multiple lines
-	sanitized := strings.ReplaceAll(expr, "\n", "")
+	// checked on the raw input: normalizing a line break would change the literal
+	if err := refuseQuotedLineBreak(expr); err != nil {
+		return nil, err
+	}
+	// a line break separates tokens, as a space does
+	sanitized := strings.ReplaceAll(expr, "\n", " ")
 	// return the raw parsed outpu
-	return mep.parser.ParseString("", sanitized)
+	return parseKeywordSafe(mep.parser, sanitized)
 }
 
 // MetricExpressionFormula breaks down a query into its formulaic parts

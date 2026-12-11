@@ -99,6 +99,30 @@ func Test_MetricQuery(t *testing.T) {
 			printAST: false,
 		},
 		{
+			name:     "count condition without spaces",
+			query:    "count(v:v<5):app.latency{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "count condition with spaces around the operator",
+			query:    "count(v: v <= 5):app.latency{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "count condition with a negative threshold",
+			query:    "count(v: v>-1.5):app.latency{*}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag key v with a value starting with v is not a count condition",
+			query:    "sum:app.requests{v:v2}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
 			name:     "function with no args",
 			query:    "sum:system.cpu.user{*}.as_rate()",
 			wantErr:  false,
@@ -230,6 +254,90 @@ func Test_MetricQuery(t *testing.T) {
 			wantErr:  false,
 			printAST: false,
 		},
+		{
+			name:     "metric name starting with rem",
+			query:    "sum:remote.cpu{host:web-1}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "filter key, value and grouping starting with rem",
+			query:    "sum:app.requests{remote:true,method:removeitem} by {remote_host}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "negative argument after a closing paren and comma",
+			query:    "clamp_min(sum:app.requests{*}.as_count(), -5)",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag value with a double colon",
+			query:    "sum:app.requests{step:job::retry} by {step}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag value that is a url",
+			query:    "sum:app.requests{url:https://example.com/a,env:prod}.as_count()",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "tag values with colons in lists and groups",
+			query:    "sum:app.requests{queue IN (jobs:high, jobs:low::retry) AND region:(us:east OR us:west)}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "bare tag",
+			query:    "sum:app.requests{c}",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "template variable as a bare tag",
+			query:    "sum:app.requests{$env,result:success}.as_rate()",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "negated bare tag with other filters and grouping",
+			query:    "sum:app.requests{env:prod, !c} by {host}.as_count()",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function with keyword arguments",
+			query:    "anomalies(avg:app.requests{*}, 'agile', 2, direction='both', alert_window='last_15m')",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function with keyword arguments of several types",
+			query:    "anomalies(avg:app.requests{env:prod} by {host}.as_count(), 'basic', 2, interval=60, count_default_zero=true, timezone='utc')",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function with only keyword arguments after the body",
+			query:    "forecast(avg:app.requests{*}, history='1w', model=default)",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "nested functions with keyword arguments",
+			query:    "default_zero(anomalies(avg:app.requests{*}, 'basic', 2, direction='both'))",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:     "function name and tag value starting with rem",
+			query:    "remainder(sum:app.requests{method:Remove-item}, 60)",
+			wantErr:  false,
+			printAST: false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -250,4 +358,23 @@ func Test_MetricQuery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_MetricQuery_KeywordArgs(t *testing.T) {
+	parser := NewMetricQueryParser()
+
+	ast, err := parser.Parse("anomalies(avg:app.requests{*}, 'agile', 2, direction='both', alert_window='last_15m')")
+	require.NoError(t, err)
+	require.NotNil(t, ast.AggregatorFuction)
+
+	fn := ast.AggregatorFuction
+	assert.Equal(t, "anomalies", fn.Name)
+	require.Len(t, fn.Args, 2)
+	assert.Equal(t, "'agile'", fn.Args[0].String())
+	assert.Equal(t, "2", fn.Args[1].String())
+	require.Len(t, fn.KwArgs, 2)
+	assert.Equal(t, "direction", fn.KwArgs[0].Name)
+	assert.Equal(t, "'both'", fn.KwArgs[0].Value.String())
+	assert.Equal(t, "alert_window", fn.KwArgs[1].Name)
+	assert.Equal(t, "'last_15m'", fn.KwArgs[1].Value.String())
 }

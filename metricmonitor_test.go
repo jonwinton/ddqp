@@ -70,13 +70,54 @@ func Test_MetricMonitor(t *testing.T) {
 			wantErr:  false,
 			printAST: false,
 		},
+		{
+			name:     "test metric name and tag value starting with rem",
+			query:    "avg(last_5m):sum:remote.cpu{method:removeitem} by {host} > 1",
+			wantErr:  false,
+			printAST: false,
+		},
+		{
+			name:  "test greater than or equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} >= 1",
+		},
+		{
+			name:  "test less than or equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} by {host} <= 2.5",
+		},
+		{
+			name:  "test equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} == 0",
+		},
+		{
+			name:  "test not equal threshold",
+			query: "avg(last_5m):sum:app.requests{*} != 0",
+		},
+		{
+			name:  "test anomalies with a quoted positional argument (parser-only, abbreviated)",
+			query: "avg(last_5m):anomalies(avg:app.requests{*}, 'basic', 2) > 1",
+		},
+		{
+			name:  "test anomalies with quoted keyword arguments",
+			query: "avg(last_1h):anomalies(avg:app.requests{*}, 'agile', 2, direction='both', interval=60, alert_window='last_15m', count_default_zero='true') >= 1",
+		},
+		{
+			name:  "test double-quoted filter value",
+			query: `avg(last_5m):sum:app.requests{path:"/a b"} > 1`,
+		},
+		{
+			name:    "test invalid comparator",
+			query:   "avg(last_5m):sum:app.requests{*} => 1",
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ast, err := parser.Parse(tt.query)
-			if (err != nil) != tt.wantErr {
-				require.NoError(t, err)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
 			}
+			require.NoError(t, err)
 
 			if tt.printAST {
 				repr.Println(ast)
@@ -85,6 +126,11 @@ func Test_MetricMonitor(t *testing.T) {
 			// test re-stringification
 			restring := ast.String()
 			require.Equal(t, tt.query, restring)
+
+			// the printed query must parse back to the same AST
+			reparsed, err := parser.Parse(restring)
+			require.NoError(t, err)
+			require.Equal(t, ast, reparsed)
 		})
 	}
 }

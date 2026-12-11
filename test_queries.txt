@@ -147,3 +147,30 @@ max:pubsub.subscription.oldest_unacked_message_age{subscription:generic-sub, pro
 
 # Final moving rollups
 moving_rollup(avg:trace.request.hits{env:dev,region:region-2,service:svc-q}.as_count(), 3600, 'max')
+
+# Bare tags, count conditions, keyword arguments and colons in values (generic)
+sum:app.requests{c, !d}
+sum(v:v<5):app.requests{*}
+anomalies(avg:app.requests{*}, 'basic', 2, direction='both')
+sum:app.requests{state:prefix:or}
+sum:app.requests{addr:::1}
+(sum:app.requests{*}) + 0.5
+
+# Empty tag values
+sum:app.requests{k:}
+sum:app.requests{env:prod, !k:, !x:}
+sum:app.requests{!k:, a:b} by {host}
+
+# Values that are a lone dash or slash, or start with a dot
+sum:app.requests{!code:-}
+sum:app.requests{k:/, env:prod}
+sum:app.requests{k:.*, !z:.hidden}
+
+# Operator words as whole tag values
+sum:app.requests{country:in}
+sum:app.requests{k:not, x:or}
+sum:app.requests{k:and, x:in AND y:z}
+
+# IN as an item of an IN list
+sum:app.requests{c IN (au, gb, in)}
+sum:app.requests{c NOT IN (ad, ae, in, is)}
