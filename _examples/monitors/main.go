@@ -28,8 +28,8 @@ func main() {
 	fmt.Printf("Monitor Query: %s\n", monitorQuery)
 	fmt.Printf("Aggregation: %s\n", monitor.Aggregation)
 	fmt.Printf("Evaluation Window: %s\n", monitor.EvaluationWindow)
-	fmt.Printf("Metric Name: %s\n", monitor.MetricQuery.Query[0].MetricName)
-	fmt.Printf("Filters: %s\n", monitor.MetricQuery.Query[0].Filters.String())
+	fmt.Printf("Metric Name: %s\n", monitor.MetricQuery.Query.MetricName)
+	fmt.Printf("Filters: %s\n", monitor.MetricQuery.Query.Filters.String())
 	fmt.Printf("Comparator: %s\n", monitor.Comparator)
 	fmt.Printf("Threshold: %g\n", monitor.Threshold)
 
@@ -74,16 +74,16 @@ func main() {
 	}
 
 	fmt.Printf("Grouping Monitor: %s\n", groupingMonitor)
-	fmt.Printf("Metric Name: %s\n", groupingParsed.MetricQuery.Query[0].MetricName)
-	fmt.Printf("Grouping: %v\n", groupingParsed.MetricQuery.Query[0].Grouping)
+	fmt.Printf("Metric Name: %s\n", groupingParsed.MetricQuery.Query.MetricName)
+	fmt.Printf("Grouping: %v\n", groupingParsed.MetricQuery.Query.Grouping)
 
 	// Example 5: Creating a monitor programmatically
 	fmt.Println("\n=== Example 5: Creating a Monitor Programmatically ===")
 
 	// Create a new metric query structure
 	metricQuery := &ddqp.MetricQuery{}
-	metricQuery.Query = []*ddqp.Query{{
-		Aggregator: "avg",
+	metricQuery.Query = &ddqp.Query{
+		Aggregator: &ddqp.Aggregator{Name: "avg"},
 		MetricName: "system.disk.in_use",
 		Filters: &ddqp.MetricFilter{
 			Left: &ddqp.Param{
@@ -98,9 +98,8 @@ func main() {
 				},
 			},
 		},
-		By:       "by",
 		Grouping: []string{"host"},
-	}}
+	}
 
 	// Create the monitor
 	newMonitor := &ddqp.MetricMonitor{

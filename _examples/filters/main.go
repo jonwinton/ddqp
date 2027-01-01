@@ -25,7 +25,7 @@ func main() {
 	}
 
 	fmt.Printf("Query: %s\n", query)
-	fmt.Printf("Parsed Filter: %s\n", parsed.Query[0].Filters.String())
+	fmt.Printf("Parsed Filter: %s\n", parsed.Query.Filters.String())
 
 	// Example 2: Using comparison operators in filters
 	fmt.Println("\n=== Example 2: Comparison Operators in Filters ===")
@@ -58,10 +58,10 @@ func main() {
 		panic(err)
 	}
 
-	fmt.Printf("Greater Than: %s -> %s\n", gtQuery, gtParsed.Query[0].Filters.String())
-	fmt.Printf("Less Than: %s -> %s\n", ltQuery, ltParsed.Query[0].Filters.String())
-	fmt.Printf("Greater Than or Equal: %s -> %s\n", gteQuery, gteParsed.Query[0].Filters.String())
-	fmt.Printf("Less Than or Equal: %s -> %s\n", lteQuery, lteParsed.Query[0].Filters.String())
+	fmt.Printf("Greater Than: %s -> %s\n", gtQuery, gtParsed.Query.Filters.String())
+	fmt.Printf("Less Than: %s -> %s\n", ltQuery, ltParsed.Query.Filters.String())
+	fmt.Printf("Greater Than or Equal: %s -> %s\n", gteQuery, gteParsed.Query.Filters.String())
+	fmt.Printf("Less Than or Equal: %s -> %s\n", lteQuery, lteParsed.Query.Filters.String())
 
 	// Example 3: Using regex filters
 	fmt.Println("\n=== Example 3: Regex Filters ===")
@@ -71,7 +71,7 @@ func main() {
 		panic(err)
 	}
 
-	fmt.Printf("Regex Filter: %s -> %s\n", regexQuery, regexParsed.Query[0].Filters.String())
+	fmt.Printf("Regex Filter: %s -> %s\n", regexQuery, regexParsed.Query.Filters.String())
 
 	// Example 4: Building filters programmatically
 	fmt.Println("\n=== Example 4: Building Filters Programmatically ===")
@@ -110,13 +110,12 @@ func main() {
 
 	// Create a query using this filter
 	newQuery := &ddqp.MetricQuery{}
-	newQuery.Query = []*ddqp.Query{{
-		Aggregator: "avg",
+	newQuery.Query = &ddqp.Query{
+		Aggregator: &ddqp.Aggregator{Name: "avg"},
 		MetricName: "system.cpu.user",
 		Filters:    filter,
 		Grouping:   []string{"host"},
-		By:         "by",
-	}}
+	}
 
 	fmt.Printf("Programmatically Built Query: %s\n", newQuery.String())
 }
