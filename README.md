@@ -37,8 +37,8 @@ func main() {
     }
 
     // Access structured data
-    fmt.Printf("Aggregator: %s\n", query.Query[0].Aggregator)
-    fmt.Printf("Metric Name: %s\n", query.Query[0].MetricName)
+    fmt.Printf("Aggregator: %s\n", query.Query.Aggregator.Name)
+    fmt.Printf("Metric Name: %s\n", query.Query.MetricName)
 
     // Convert back to string
     fmt.Printf("Query String: %s\n", query.String())
@@ -163,10 +163,10 @@ See [RELEASE_SETUP.md](./RELEASE_SETUP.md) for detailed instructions.
 
 See the [`_examples`](./_examples/) directory for more usage examples:
 
-- [Basic Metrics](./examples/metrics/): Working with metric queries
-- [Filters](./examples/filters/): Advanced filter usage
-- [Monitors](./examples/monitors/): Creating and parsing monitors
-- [Expressions](./examples/expressions/): Complex mathematical expressions
+- [Basic Metrics](./_examples/metrics/): Working with metric queries
+- [Filters](./_examples/filters/): Advanced filter usage
+- [Monitors](./_examples/monitors/): Creating and parsing monitors
+- [Expressions](./_examples/expressions/): Complex mathematical expressions
 
 ## License
 

@@ -26,13 +26,12 @@ func main() {
 
 	// Access the structured data
 	fmt.Printf("Original Query: %s\n", query)
-	fmt.Printf("Aggregator: %s\n", parsed.Query[0].Aggregator)
-	fmt.Printf("Metric Name: %s\n", parsed.Query[0].MetricName)
-	fmt.Printf("Filter String: %s\n", parsed.Query[0].Filters.String())
-	fmt.Printf("Filter Key: %s\n", parsed.Query[0].Filters.Left.SimpleFilter.FilterKey)
-	identifier := parsed.Query[0].Filters.Left.SimpleFilter.FilterValue.SimpleValue.Identifier
-	fmt.Printf("Filter Value: %s\n", *identifier)
-	fmt.Printf("Grouping: %v\n", parsed.Query[0].Grouping)
+	fmt.Printf("Aggregator: %s\n", parsed.Query.Aggregator.Name)
+	fmt.Printf("Metric Name: %s\n", parsed.Query.MetricName)
+	fmt.Printf("Filter String: %s\n", parsed.Query.Filters.String())
+	fmt.Printf("Filter Key: %s\n", parsed.Query.Filters.Left.SimpleFilter.FilterKey)
+	fmt.Printf("Filter Value: %s\n", parsed.Query.Filters.Left.SimpleFilter.FilterValue.String())
+	fmt.Printf("Grouping: %v\n", parsed.Query.Grouping)
 
 	// Example 2: Working with complex filters
 	fmt.Println("\n=== Example 2: Working with complex filters ===")
@@ -60,11 +59,14 @@ func main() {
 	// Example 4: Create metric query programmatically
 	// This is a simplified example. In real usage, you would set more fields.
 	fmt.Println("\n=== Example 4: Create a metric query programmatically ===")
-	newParsed, _ := parser.Parse(`avg:system.cpu.idle{*} by {host}`)
+	newParsed, err := parser.Parse(`avg:system.cpu.idle{*} by {host}`)
+	if err != nil {
+		panic(err)
+	}
 
 	// Modify some fields
-	newParsed.Query[0].Aggregator = "max"
-	newParsed.Query[0].MetricName = "system.memory.used"
+	newParsed.Query.Aggregator.Name = "max"
+	newParsed.Query.MetricName = "system.memory.used"
 
 	// Create a simple filter programmatically
 	newFilter := &ddqp.MetricFilter{}
@@ -78,7 +80,7 @@ func main() {
 	newFilter.Left.SimpleFilter.FilterValue.SimpleValue.Identifier = &identifier
 
 	// Replace the filter
-	newParsed.Query[0].Filters = newFilter
+	newParsed.Query.Filters = newFilter
 
 	fmt.Printf("Programmatically Created Query: %s\n", newParsed.String())
 }
