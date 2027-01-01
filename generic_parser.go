@@ -1,5 +1,12 @@
 package ddqp
 
+import "sync"
+
+var (
+	sharedMetricQueryParser      = sync.OnceValue(NewMetricQueryParser)
+	sharedMetricExpressionParser = sync.OnceValue(NewMetricExpressionParser)
+)
+
 type GenericParser struct{}
 
 func NewGenericParser() *GenericParser {
@@ -14,14 +21,12 @@ type GenericQuery struct {
 // Parse sanitizes the query string and returns the AST and any error.
 func (gp *GenericParser) Parse(query string) (*GenericQuery, error) {
 	// Prefer MetricQuery parsing first because '*' '-' '/' are valid inside identifiers/filters
-	mqp := NewMetricQueryParser()
-	if metricQuery, err := mqp.Parse(query); err == nil {
+	if metricQuery, err := sharedMetricQueryParser().Parse(query); err == nil {
 		return &GenericQuery{MetricQuery: metricQuery}, nil
 	}
 
 	// Fallback to MetricExpression
-	mep := NewMetricExpressionParser()
-	metricExpression, err := mep.Parse(query)
+	metricExpression, err := sharedMetricExpressionParser().Parse(query)
 	if err != nil {
 		return nil, err
 	}
