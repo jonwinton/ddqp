@@ -289,14 +289,7 @@ type MetricExpressionParser struct {
 
 // Parse sanitizes the query string and returns the AST and any error.
 func (mep *MetricExpressionParser) Parse(expr string) (*MetricExpression, error) {
-	// checked on the raw input: normalizing a line break would change the literal
-	if err := refuseQuotedLineBreak(expr); err != nil {
-		return nil, err
-	}
-	// a line break separates tokens, as a space does
-	sanitized := strings.ReplaceAll(expr, "\n", " ")
-	// return the raw parsed outpu
-	return parseKeywordSafe(mep.parser, sanitized)
+	return parseKeywordSafe(mep.parser, expr)
 }
 
 // MetricExpressionFormula breaks down a query into its formulaic parts
