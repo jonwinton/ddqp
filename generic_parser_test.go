@@ -299,8 +299,7 @@ func Test_GenericParser_Parse(t *testing.T) {
 				repr.Println(ast)
 			}
 
-			want, got := sanitizeWantAndGot(tt.query, ast.String())
-			assert.Equal(t, want, got)
+			assertQueryRoundTrip(t, tt.query, ast.String())
 		})
 	}
 }
@@ -347,24 +346,22 @@ func Test_GenericParser_FromFile(t *testing.T) {
 		t.Run("line_"+fmt.Sprintf("%d", lineNum), func(t *testing.T) {
 			ast, err := parser.Parse(line)
 			require.NoError(t, err, "failed to parse line %d: %s", lineNum, line)
-			want, got := sanitizeWantAndGot(line, ast.String())
-			assert.Equal(t, want, got)
+			assertQueryRoundTrip(t, line, ast.String())
 		})
 	}
 
 	require.NoError(t, scanner.Err())
 }
 
-// we do not care about spacing in most places, but do want to make sure that in cases like AND NOT that
-// the query is actually parsing correctly and being returned with the correct spacing.
-func sanitizeWantAndGot(want, got string) (string, string) {
-	want = strings.ReplaceAll(want, ", ", ",")
-	got = strings.ReplaceAll(got, ", ", ",")
-	want = strings.ReplaceAll(want, " }", "}")
-	got = strings.ReplaceAll(got, " }", "}")
-	want = strings.ReplaceAll(want, "{ ", "{")
-	got = strings.ReplaceAll(got, "{ ", "{")
-	want = strings.ToLower(want)
-	got = strings.ToLower(got)
-	return want, got
+func assertQueryRoundTrip(t *testing.T, want, got string) {
+	t.Helper()
+	// Case and spacing inside a literal are data, not formatting.
+	assert.Equal(t, stringLiteral.FindAllString(want, -1), stringLiteral.FindAllString(got, -1))
+	normalize := func(query string) string {
+		query = strings.ReplaceAll(query, ", ", ",")
+		query = strings.ReplaceAll(query, " }", "}")
+		query = strings.ReplaceAll(query, "{ ", "{")
+		return strings.ToLower(query)
+	}
+	assert.Equal(t, normalize(want), normalize(got))
 }

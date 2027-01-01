@@ -21,6 +21,7 @@ sum:system.cpu.user{*}.as_rate().rollup(avg,60).label("CPU User").fill(true)
 # Filters
 sum:metric.name{!env:prod, region:region-1}
 sum:metric.name{host:~"web-.*"}
+sum:metric.name{label:"CPU, User",region:'West, East'}
 sum:metric.name{duration:>=100 AND duration:<=200 OR errors:>5}
 sum:metric.name{env IN (prod, staging)}
 sum:metric.name{region NOT IN (region-1, region-2)}
