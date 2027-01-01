@@ -284,6 +284,7 @@ func Test_GenericParser_Parse(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			ast, err := parser.Parse(tt.query)
 			if (err != nil) != tt.wantErr {
 				require.NoError(t, err)
@@ -297,6 +298,23 @@ func Test_GenericParser_Parse(t *testing.T) {
 			if !tt.wantErr {
 				want, got := sanitizeWantAndGot(tt.query, ast.String())
 				assert.Equal(t, want, got)
+			}
+		})
+	}
+}
+
+func BenchmarkGenericParser(b *testing.B) {
+	var parser GenericParser
+	for _, query := range []string{"sum:m{env:prod}", "sum:m{env:prod} * 2"} {
+		b.Run(query, func(b *testing.B) {
+			ast, err := parser.Parse(query)
+			require.NoError(b, err)
+			require.Equal(b, query, ast.String())
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := parser.Parse(query); err != nil {
+					b.Fatal(err)
+				}
 			}
 		})
 	}
