@@ -9,6 +9,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func Test_MetricQuery_IncompleteGrouping(t *testing.T) {
+	p := NewMetricQueryParser()
+	for _, query := range []string{"sum:m{*} by", "sum:m{*}{host}"} {
+		_, err := p.Parse(query)
+		require.Error(t, err, query)
+	}
+}
+
 func Test_MetricQuery(t *testing.T) {
 	parser := NewMetricQueryParser()
 

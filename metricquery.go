@@ -66,8 +66,8 @@ type Query struct {
 	Aggregator *Aggregator   `parser:"@@?"`
 	MetricName string        `parser:"@Ident( @'.' @Ident)*"`
 	Filters    *MetricFilter `parser:"'{' @@ '}'"`
-	By         string        `parser:"('by')?"`
-	Grouping   []string      `parser:"( '{' ( @(Ident|MixAnd|MixOr|MixNot|MixIn|'*') ( ',' @(Ident|MixAnd|MixOr|MixNot|MixIn|'*') )* ) '}' )?"`
+	By         string        `parser:"( 'by'"`
+	Grouping   []string      `parser:"'{' ( @(Ident|MixAnd|MixOr|MixNot|MixIn|'*') ( ',' @(Ident|MixAnd|MixOr|MixNot|MixIn|'*') )* ) '}' )?"`
 	Function   []*Function   `parser:"( '.' @@ ( '.' @@ )* )?"`
 }
 
