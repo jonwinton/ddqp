@@ -237,15 +237,23 @@ func (fv *FilterValue) String() string {
 		return ""
 	}
 
-	if len(fv.ListValue) > 0 {
-		strs := []string{}
-		for _, v := range fv.ListValue {
-			strs = append(strs, v.String())
-		}
-		return fmt.Sprintf("(%s)", strings.Join(strs, ""))
+	if len(fv.ListValue) == 0 {
+		return fv.SimpleValue.String()
 	}
 
-	return fv.SimpleValue.String()
+	var list strings.Builder
+	list.WriteByte('(')
+	previousItem := false
+	for _, v := range fv.ListValue {
+		item := v.Separator == nil
+		if previousItem && item {
+			list.WriteByte(' ')
+		}
+		list.WriteString(v.String())
+		previousItem = item
+	}
+	list.WriteByte(')')
+	return list.String()
 }
 
 // Value is a single filter value. A value may contain colons, as in
@@ -254,7 +262,7 @@ func (fv *FilterValue) String() string {
 type Value struct {
 	Separator  *FilterValueSeparator ` @@`
 	Boolean    *Bool                 `|  @("true"|"false")`
-	Identifier *string               `| "!"? ( @(Ident | ColonWord | MixAnd | MixOr | MixNot | MixIn) | @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord | MixAnd | MixOr | MixNot | MixIn) )? ) ( @"." @Ident | @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord | MixAnd | MixOr | MixNot | MixIn) )? )*`
+	Identifier *string               `| @"!"? ( @(Ident | ColonWord | MixAnd | MixOr | MixNot | MixIn) | @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord | MixAnd | MixOr | MixNot | MixIn) )? ) ( @"." @Ident | @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord | MixAnd | MixOr | MixNot | MixIn) )? )*`
 	Str        *string               `| @(String)`
 	Number     *float64              `| @(Float|Int)`
 	Wildcard   *string               `| @(FilterIdent|'*') ( @":"+ ( (?! "AND":Ident | "OR":Ident | "NOT":Ident | "IN":Ident | "and":Ident | "or":Ident | "not":Ident | "in":Ident) @(Ident | FilterIdent | "*" | ColonWord | MixAnd | MixOr | MixNot | MixIn) )? )*`

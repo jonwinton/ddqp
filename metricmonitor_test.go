@@ -7,6 +7,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func Test_MetricMonitor_ThresholdRoundTrip(t *testing.T) {
+	p := NewMetricMonitorParser()
+	const prefix = "avg(last_5m):avg:m{*} < "
+	for input, want := range map[string]string{"-1": "-1", ".5": "0.5", "1000000": "1000000"} {
+		m, err := p.Parse(prefix + input)
+		require.NoError(t, err)
+		require.Equal(t, prefix+want, m.String())
+		again, err := p.Parse(m.String())
+		require.NoError(t, err)
+		require.Equal(t, m.Threshold, again.Threshold)
+	}
+}
+
 func Test_MetricMonitor(t *testing.T) {
 	parser := NewMetricMonitorParser()
 

@@ -174,3 +174,7 @@ sum:app.requests{k:and, x:in AND y:z}
 # IN as an item of an IN list
 sum:app.requests{c IN (au, gb, in)}
 sum:app.requests{c NOT IN (ad, ae, in, is)}
+
+sum:app.requests{env:!prod}
+sum:app.requests{env IN (prod staging)}
+0.0000000000000001 * sum:app.requests{*}

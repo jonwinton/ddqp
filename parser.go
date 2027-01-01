@@ -185,6 +185,7 @@ type colonWordLexer struct {
 	str, num               lexer.TokenType
 	// pending holds tokens that were read ahead and not yet returned.
 	pending      []lexer.Token
+	openParens   int
 	depth        int
 	prevColon    bool
 	prevColonEnd int
@@ -422,13 +423,26 @@ func (l *colonWordLexer) aggregatorColon() bool {
 		l.prev2.Type == l.ident && l.prev2.Value != ""
 }
 
+// Parentheses drive recursive descent in filters, expressions and calls.
+const maxParenDepth = 128
+
 func (l *colonWordLexer) Next() (lexer.Token, error) {
 	tok, err := l.next()
-	if err == nil {
-		l.prev3, l.prev2 = l.prev2, l.prev
-		l.prev, l.started = tok, true
+	if err != nil {
+		return tok, err
 	}
-	return tok, err
+	switch tok.Value {
+	case "(":
+		l.openParens++
+		if l.openParens > maxParenDepth {
+			return tok, &lexer.Error{Pos: tok.Pos, Msg: "parentheses nested too deeply"}
+		}
+	case ")":
+		l.openParens = max(0, l.openParens-1)
+	}
+	l.prev3, l.prev2 = l.prev2, l.prev
+	l.prev, l.started = tok, true
+	return tok, nil
 }
 
 // splitSign cuts the sign off a number or word that starts with one when the
