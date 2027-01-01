@@ -41,10 +41,8 @@ func Test_MetricQuery(t *testing.T) {
 		},
 		// Simple failing example. Guaranteed to fail because missing the aggregator
 		{
-			name:     "fail due to no aggregator",
-			query:    "namespace.metric.name{foo:bar, baz:bang} by {foo,bar}",
-			wantErr:  true,
-			printAST: false,
+			name:  "metric without an aggregator",
+			query: "namespace.metric.name{foo:bar, baz:bang} by {foo,bar}",
 		},
 		{
 			name:     "filter by asterisk",
@@ -350,20 +348,19 @@ func Test_MetricQuery(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ast, err := parser.Parse(tt.query)
-			if (err != nil) != tt.wantErr {
-				require.NoError(t, err)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
 			}
+			require.NoError(t, err)
 
 			if tt.printAST {
 				repr.Println(ast)
 			}
 
-			// Check to make sure we're able to restringify
-			if !tt.wantErr {
-				want := strings.ReplaceAll(tt.query, ", ", ",")
-				got := strings.ReplaceAll(ast.String(), ", ", ",")
-				assert.Equal(t, want, got)
-			}
+			want := strings.ReplaceAll(tt.query, ", ", ",")
+			got := strings.ReplaceAll(ast.String(), ", ", ",")
+			assert.Equal(t, want, got)
 		})
 	}
 }
