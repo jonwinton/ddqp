@@ -157,6 +157,10 @@ var buildTwin = upperTwin
 // a way its upper-case twin is not, and no rule about the words next to it
 // decides the matter.
 func parseKeywordSafe[T any](parser *participle.Parser[T], query string) (*T, error) {
+	query, err := normalizeLineBreaks(query)
+	if err != nil {
+		return nil, err
+	}
 	got, err := parser.ParseString("", query)
 	if err != nil {
 		return nil, err

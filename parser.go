@@ -19,19 +19,17 @@ var stringLiteral = regexp.MustCompile(stringPattern)
 // the literal, so such an input is refused as a whole.
 var ErrQuotedLineBreak = errors.New("ddqp: a quoted literal must not contain a line break")
 
-// refuseQuotedLineBreak checks the raw input, before any line break is
-// normalized. A quote can only start a token, so the literals found here are the
-// String tokens the lexer reads.
-func refuseQuotedLineBreak(raw string) error {
+// normalizeLineBreaks preserves byte offsets for source spans such as exists(tag).
+func normalizeLineBreaks(raw string) (string, error) {
 	if !strings.ContainsAny(raw, "\n\r") {
-		return nil
+		return raw, nil
 	}
 	for _, lit := range stringLiteral.FindAllString(raw, -1) {
 		if strings.ContainsAny(lit, "\n\r") {
-			return ErrQuotedLineBreak
+			return "", ErrQuotedLineBreak
 		}
 	}
-	return nil
+	return strings.ReplaceAll(strings.ReplaceAll(raw, "\r", " "), "\n", " "), nil
 }
 
 // lexRules returns the token rules shared by every lexer state.

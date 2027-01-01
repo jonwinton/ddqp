@@ -2,7 +2,6 @@ package ddqp
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/alecthomas/participle/v2"
 	"github.com/alecthomas/participle/v2/lexer"
@@ -42,12 +41,5 @@ type MetricMonitorParser struct {
 
 // Parse sanitizes the query string and returns the AST and any error.
 func (mmp *MetricMonitorParser) Parse(query string) (*MetricMonitor, error) {
-	// checked on the raw input: normalizing a line break would change the literal
-	if err := refuseQuotedLineBreak(query); err != nil {
-		return nil, err
-	}
-	// a line break separates tokens, as a space does
-	sanitized := strings.ReplaceAll(query, "\n", " ")
-	// return the raw parsed outpu
-	return parseKeywordSafe(mmp.parser, sanitized)
+	return parseKeywordSafe(mmp.parser, query)
 }

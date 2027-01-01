@@ -365,6 +365,11 @@ func Test_MetricExpression_LineBreakIsASpace(t *testing.T) {
 		want  string
 	}{
 		{
+			name:  "CRLF and CR between tokens",
+			query: "sum:m{env:prod\r\nAND exists(host)}\r* 2",
+			want:  "sum:m{env:prod AND exists(host)} * 2",
+		},
+		{
 			name:  "after an operator",
 			query: "100 *\nsum:app.errors{*}.as_count() /\nsum:app.requests{*}.as_count()",
 			want:  "100 * sum:app.errors{*}.as_count() / sum:app.requests{*}.as_count()",
