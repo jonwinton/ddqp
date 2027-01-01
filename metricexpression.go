@@ -31,22 +31,10 @@ type ExprValue struct {
 	Number                *float64                     `| @(Ident | Float)`
 }
 
+// GetQueries returns the metric queries in the value, in order, including
+// those inside function arguments.
 func (expr *ExprValue) GetQueries() []string {
-	strs := []string{}
-	if expr.Subexpression != nil {
-		m := expr.Subexpression.GetQueries()
-		for _, v := range m {
-			strs = append(strs, v)
-		}
-		return strs
-	}
-
-	if expr.MetricQuery != nil {
-		strs = append(strs, expr.MetricQuery.String())
-		return strs
-	}
-
-	return []string{}
+	return collectQueries(expr.render)
 }
 
 type Factor struct {
@@ -57,7 +45,7 @@ type Factor struct {
 }
 
 func (f *Factor) GetQueries() []string {
-	return f.Base.GetQueries()
+	return collectQueries(f.render)
 }
 
 type OpFactor struct {
@@ -71,13 +59,7 @@ type Term struct {
 }
 
 func (t *Term) GetQueries() []string {
-	queries := t.Left.GetQueries()
-
-	for _, v := range t.Right {
-		queries = append(queries, v.Factor.GetQueries()...)
-	}
-
-	return queries
+	return collectQueries(t.render)
 }
 
 type OpTerm struct {
@@ -100,7 +82,7 @@ type ExpressionAggregatorFuction struct {
 	Body *GroupedExpression `parser:"( @@"`
 	// Args are the literal arguments right after Body. The first argument that
 	// is not a literal ends them.
-	Args []*Value `parser:"( ',' (?! Ident '=') (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@ )*"`
+	Args []*Value `parser:"( ',' (?! Ident '=') (?= (Ident | String | Float | Int | FilterIdent | '*') (',' | ')')) @@ )*"`
 	// More are the positional arguments from the first one that is not a
 	// literal, such as the second query of max(a{*}, b{*}), in order.
 	More []*FunctionArg `parser:"( ',' (?! Ident '=') @@ )*"`
@@ -116,7 +98,7 @@ type FunctionArg struct {
 	// Group is a group clause such as { host, env } or { * }.
 	Group *GroupClause `parser:"@@"`
 	// Value is a literal, such as 'p99' or 0.
-	Value *Value `parser:"| (?= (Ident | String | Float | Int | FilterIdent) (',' | ')')) @@"`
+	Value *Value `parser:"| (?= (Ident | String | Float | Int | FilterIdent | '*') (',' | ')')) @@"`
 	// Expr is an expression, such as sum:m{*} or abs(a - b).
 	Expr *GroupedExpression `parser:"| @@"`
 }
@@ -134,13 +116,17 @@ func (g *GroupClause) String() string {
 }
 
 func (a *FunctionArg) String() string {
+	return a.render((*MetricQuery).String)
+}
+
+func (a *FunctionArg) render(name queryNamer) string {
 	switch {
 	case a.Group != nil:
 		return a.Group.String()
 	case a.Value != nil:
 		return a.Value.String()
 	}
-	return a.Expr.String()
+	return a.Expr.render(name)
 }
 
 type GroupedExpression struct {
@@ -150,25 +136,35 @@ type GroupedExpression struct {
 	Right []*OpTerm `@@*`
 }
 
+// GetQueries returns the metric queries in the expression by formula key, as
+// NewMetricExpressionFormula names them.
 func (me *MetricExpression) GetQueries() map[string]string {
-	queries := me.GroupedExpression.Left.GetQueries()
-
-	for _, v := range me.GroupedExpression.Right {
-		rightQueries := v.Term.GetQueries()
-
-		queries = append(queries, rightQueries...)
-	}
-
-	queryMap := make(map[string]string)
-	for key, value := range queries {
-		queryMap[toCharStr(key+1)] = value
-	}
-	return queryMap
+	return NewMetricExpressionFormula(me).Expressions
 }
 
-func toCharStr(i int) string {
-	const abc = "abcdefghijklmnopqrstuvwxyz"
-	return abc[i-1 : i]
+// queryNamer renders a metric query inside an expression: as its own text for
+// String, or as its key for a formula.
+type queryNamer func(*MetricQuery) string
+
+// collectQueries renders a node and returns the text of every metric query it
+// met, in order.
+func collectQueries(render func(queryNamer) string) []string {
+	queries := []string{}
+	render(func(q *MetricQuery) string {
+		queries = append(queries, q.String())
+		return ""
+	})
+	return queries
+}
+
+// formulaKey returns the i-th key, counting from 0: a to z, then aa, ab and on,
+// as spreadsheet columns do.
+func formulaKey(i int) string {
+	key := ""
+	for i++; i > 0; i = (i - 1) / 26 {
+		key = string(rune('a'+(i-1)%26)) + key
+	}
+	return key
 }
 
 // NewMetricExpressionParser returns a Parser which is capable of interpretting
@@ -199,24 +195,34 @@ func (o Operator) String() string {
 	panic("unsupported operator")
 }
 
+// Each String below renders through render, which NewMetricExpressionFormula
+// also uses to put query keys in place of the queries.
+
 func (expr *ExprValue) String() string {
-	if expr.Number != nil {
+	return expr.render((*MetricQuery).String)
+}
+
+func (expr *ExprValue) render(name queryNamer) string {
+	switch {
+	case expr.Number != nil:
 		return formatFloatNoExp(*expr.Number)
+	case expr.MetricQuery != nil:
+		return name(expr.MetricQuery)
+	case expr.ExprAggregatorFuction != nil:
+		return expr.ExprAggregatorFuction.render(name)
 	}
-	if expr.MetricQuery != nil {
-		return expr.MetricQuery.String()
-	}
-	if expr.ExprAggregatorFuction != nil {
-		return expr.ExprAggregatorFuction.String()
-	}
-	return "(" + expr.Subexpression.String() + ")"
+	return "(" + expr.Subexpression.GroupedExpression.render(name) + ")"
 }
 
 func (f *Factor) String() string {
+	return f.render((*MetricQuery).String)
+}
+
+func (f *Factor) render(name queryNamer) string {
 	if f.Negative {
-		return "-" + f.Base.String()
+		return "-" + f.Base.render(name)
 	}
-	return f.Base.String()
+	return f.Base.render(name)
 }
 
 func (o *OpFactor) String() string {
@@ -224,9 +230,13 @@ func (o *OpFactor) String() string {
 }
 
 func (t *Term) String() string {
-	out := []string{t.Left.String()}
+	return t.render((*MetricQuery).String)
+}
+
+func (t *Term) render(name queryNamer) string {
+	out := []string{t.Left.render(name)}
 	for _, r := range t.Right {
-		out = append(out, r.String())
+		out = append(out, r.Operator.String(), r.Factor.render(name))
 	}
 	return strings.Join(out, " ")
 }
@@ -240,15 +250,19 @@ func (me *MetricExpression) String() string {
 }
 
 func (me *ExpressionAggregatorFuction) String() string {
+	return me.render((*MetricQuery).String)
+}
+
+func (me *ExpressionAggregatorFuction) render(name queryNamer) string {
 	parts := []string{}
 	if me.Body != nil {
-		parts = append(parts, me.Body.String())
+		parts = append(parts, me.Body.render(name))
 	}
 	for _, v := range me.Args {
 		parts = append(parts, v.String())
 	}
 	for _, a := range me.More {
-		parts = append(parts, a.String())
+		parts = append(parts, a.render(name))
 	}
 	for _, kw := range me.KwArgs {
 		parts = append(parts, kw.String())
@@ -257,9 +271,13 @@ func (me *ExpressionAggregatorFuction) String() string {
 }
 
 func (ge *GroupedExpression) String() string {
-	out := []string{ge.Left.String()}
+	return ge.render((*MetricQuery).String)
+}
+
+func (ge *GroupedExpression) render(name queryNamer) string {
+	out := []string{ge.Left.render(name)}
 	for _, r := range ge.Right {
-		out = append(out, r.String())
+		out = append(out, r.Operator.String(), r.Term.render(name))
 	}
 	return strings.Join(out, " ")
 }
@@ -287,20 +305,16 @@ type MetricExpressionFormula struct {
 	Formula     string
 }
 
+// NewMetricExpressionFormula gives each metric query in expr, including those
+// inside function arguments, a key (a to z, then aa, ab and on) in the order
+// the queries appear, and writes the formula with the keys in their place. A
+// query that appears twice gets two keys.
 func NewMetricExpressionFormula(expr *MetricExpression) *MetricExpressionFormula {
-	exprFormula := &MetricExpressionFormula{
-		Expressions: map[string]string{},
-		Formula:     "",
-	}
-
-	exprFormula.Expressions = expr.GetQueries()
-
-	formula := expr.String()
-
-	for key, value := range exprFormula.Expressions {
-		formula = strings.ReplaceAll(formula, value, key)
-	}
-
-	exprFormula.Formula = formula
-	return exprFormula
+	expressions := map[string]string{}
+	formula := expr.GroupedExpression.render(func(q *MetricQuery) string {
+		key := formulaKey(len(expressions))
+		expressions[key] = q.String()
+		return key
+	})
+	return &MetricExpressionFormula{Expressions: expressions, Formula: formula}
 }

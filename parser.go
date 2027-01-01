@@ -188,10 +188,10 @@ type colonWordLexer struct {
 	depth        int
 	prevColon    bool
 	prevColonEnd int
-	// prev is the last token returned, prev2 the one before it, and started
-	// says whether there is a prev.
-	prev, prev2 lexer.Token
-	started     bool
+	// prev is the last token returned, prev2 and prev3 the ones before it,
+	// and started says whether there is a prev.
+	prev, prev2, prev3 lexer.Token
+	started            bool
 	// mixed maps AND, OR, NOT and IN to the token type of that word in a mix
 	// of cases, and mixedNames maps it back. Both are shared and read only.
 	mixed      map[string]lexer.TokenType
@@ -314,7 +314,7 @@ func (l *colonWordLexer) joinsDot(dot, next lexer.Token) bool {
 // operator, as in the "1000*1000" of "(a{*})*1000*1000": an Ident may contain
 // "*" and "/", so the lexer reads the whole run as one word. The number is
 // returned, and the operator and the rest go back to be read again. Any other
-// word is returned as it is.
+// word, metric name or literal argument is returned as it is.
 func (l *colonWordLexer) splitNumber(tok lexer.Token) lexer.Token {
 	end := 0
 	for end < len(tok.Value) && (tok.Value[end] >= '0' && tok.Value[end] <= '9') {
@@ -329,7 +329,10 @@ func (l *colonWordLexer) splitNumber(tok lexer.Token) lexer.Token {
 			end = frac
 		}
 	}
-	if end == 0 || end >= len(tok.Value) || (tok.Value[end] != '*' && tok.Value[end] != '/') {
+	if end == 0 || end >= len(tok.Value) || !strings.ContainsRune("*/", rune(tok.Value[end])) {
+		return tok
+	}
+	if l.keepsNumberWord(tok) {
 		return tok
 	}
 	at := func(i int) lexer.Position {
@@ -367,21 +370,48 @@ func isWordStart(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// literalArg reports whether the word about to be read is a whole literal
-// argument, as in the "1/2" and "1/path" of "fn(a{*}, 1/2)", "fn(a{*}, x=1/2)"
-// and ".fn(1/path)": it follows a comma, an "(" or an "=" and ends the
-// argument. Such a word stays one token, so that splitNumber does not turn it
-// into arithmetic.
-func (l *colonWordLexer) literalArg() bool {
-	if !l.started || l.prev.Value != "," && l.prev.Value != "(" && l.prev.Value != "=" {
+// A numeric prefix need not be arithmetic in a metric name or literal argument.
+func (l *colonWordLexer) keepsNumberWord(tok lexer.Token) bool {
+	if l.aggregatorColon() || l.wholeArg() {
+		return true
+	}
+	if l.prev.Value == "=" && l.nextEndsArg() {
+		return true
+	}
+	return l.slashPath(tok)
+}
+
+// slashPath reports whether a word with no aggregator is a metric name that
+// starts with a number and a slash, as in "2/path{*}": it is followed by the
+// "{" of a filter. A "*" is left to be read as multiplication, as in
+// "2*b{*}", which is "2 * b{*}" even though "sum:2*b{*}" names a metric.
+func (l *colonWordLexer) slashPath(tok lexer.Token) bool {
+	if strings.Contains(tok.Value, "*") {
 		return false
 	}
-	next, err := l.read()
-	if err != nil {
-		return false
-	}
-	l.unread(next)
-	return next.Value == "," || next.Value == ")"
+	ahead := l.peek(1)
+	return len(ahead) == 1 && ahead[0].Type == l.punct && ahead[0].Value == "{"
+}
+
+// nextEndsArg reports whether the token after the one being read is a "," or
+// ")", which ends an argument.
+func (l *colonWordLexer) nextEndsArg() bool {
+	ahead := l.peek(1)
+	return len(ahead) == 1 && (ahead[0].Value == "," || ahead[0].Value == ")")
+}
+
+// wholeArg reports whether the word about to be read is a whole positional
+// argument, as in the "-1" of "clamp_min(x, -1)" and ".timeshift(-900)".
+func (l *colonWordLexer) wholeArg() bool {
+	return (l.prev.Value == "," || l.afterMethodOpen()) && l.nextEndsArg()
+}
+
+// afterMethodOpen reports whether the previous token is the "(" that opens the
+// arguments of a method, as in ".timeshift(", whose arguments are literals. The
+// first argument of a function, as in "abs(", is an expression.
+func (l *colonWordLexer) afterMethodOpen() bool {
+	return l.started && l.prev.Type == l.punct && l.prev.Value == "(" && l.prev2.Type == l.ident &&
+		l.prev3.Type == l.punct && l.prev3.Value == "."
 }
 
 // aggregatorColon reports whether the previous token is the colon that follows
@@ -395,46 +425,52 @@ func (l *colonWordLexer) aggregatorColon() bool {
 func (l *colonWordLexer) Next() (lexer.Token, error) {
 	tok, err := l.next()
 	if err == nil {
-		l.prev2 = l.prev
+		l.prev3, l.prev2 = l.prev2, l.prev
 		l.prev, l.started = tok, true
 	}
 	return tok, err
 }
 
-// splitMinus cuts the minus off a number or word that starts with one when the
-// minus is a unary one, as in the "-1" of "-1 * x" and the "-diff" of
-// "-diff(x)". The minus is unary at the start of the query, after "(" and
-// after an operator or a colon. After an operand or a comma the word is left
-// as it is, and so is a word that ends an argument: "-1" in "clamp_min(x, -1)"
-// and in ".timeshift(-900)" is a value.
-func (l *colonWordLexer) splitMinus(tok lexer.Token) lexer.Token {
-	rest := tok.Value[1:]
-	if tok.Value[0] != '-' || rest == "" || !isWordStart(rest[0]) {
-		return tok
-	}
-	if l.started {
-		switch l.prev.Value {
-		case "(", "+", "-", "*", "/", ":":
-		default:
-			return tok
-		}
-	}
-	// A bare number before "," or ")" is an argument, as in ".timeshift(-900)".
-	next, err := l.read()
-	if err != nil {
-		return tok
-	}
-	l.unread(next)
-	if next.Value == "," || next.Value == ")" {
+// splitSign cuts the sign off a number or word that starts with one when the
+// sign is an operator, as in the "-1" of "-1 * x", the "-diff" of "-diff(x)",
+// the "-b" of "fn(a{*}, -b{*})" and the "+2" of "(1+2)". A sign after an
+// operand is a binary operator. A minus is also a unary operator at the start
+// of the query, after "(", a comma, an operator or a colon; there is no unary
+// plus, so "+1" elsewhere is a number. After anything else, such as the ">" of
+// a monitor, the word is left as it is, and so is a whole literal argument:
+// "-1" in "clamp_min(x, -1)" and in ".timeshift(-900)" is a value.
+func (l *colonWordLexer) splitSign(tok lexer.Token) lexer.Token {
+	signedWord := len(tok.Value) > 1 && strings.ContainsAny(tok.Value[:1], "+-") && isWordStart(tok.Value[1])
+	if !signedWord || !l.signIsOperator(tok) || l.wholeArg() {
 		return tok
 	}
 	word := tok
-	word.Type, word.Value = l.ident, rest
+	word.Type, word.Value = l.ident, tok.Value[1:]
 	word.Pos.Offset++
 	word.Pos.Column++
 	l.unread(word)
-	tok.Type, tok.Value = l.punct, "-"
+	tok.Type, tok.Value = l.punct, tok.Value[:1]
 	return tok
+}
+
+// signIsOperator reports whether a sign at this place is a unary or binary
+// operator rather than part of a value.
+func (l *colonWordLexer) signIsOperator(tok lexer.Token) bool {
+	// Outside a filter, the punctuation token "*" is multiplication, not a wildcard operand.
+	if !l.started {
+		return tok.Value[0] == '-'
+	}
+	if l.prev.Type != l.punct && l.endsOperand(l.prev) {
+		return true
+	}
+	if tok.Value[0] == '+' {
+		return false
+	}
+	switch l.prev.Value {
+	case "(", ",", "+", "-", "*", "/", ":":
+		return true
+	}
+	return false
 }
 
 // splitTemplateKey makes a template variable that is a tag key, as in the
@@ -578,11 +614,12 @@ func (l *colonWordLexer) next() (lexer.Token, error) {
 		// "in" in "c IN (au, in)" is a value, not the operator.
 		tok.Type = l.colonWord
 	}
-	if tok.Type == l.ident && l.depth == 0 && !touchesColon && !l.aggregatorColon() && !l.literalArg() {
+	if tok.Type == l.ident && l.depth == 0 && !touchesColon {
 		tok = l.splitNumber(tok)
 	}
-	if tok.Type == l.filterID && l.depth == 0 {
-		tok = l.splitMinus(tok)
+	if l.depth == 0 {
+		// Only a FilterIdent or Float can start with a sign and go on with a word.
+		tok = l.splitSign(tok)
 	}
 	if tok.Type == l.filterID && l.depth > 0 && l.keyPos && !touchesColon {
 		tok = l.splitDash(tok)

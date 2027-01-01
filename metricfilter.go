@@ -91,12 +91,13 @@ func (fc *FilterCall) Text() string {
 	return fc.Raw
 }
 
+// String renders the current fields; Text preserves the original spelling.
 func (fc *FilterCall) String() string {
+	call := fc.Name + "(" + fc.Arg + ")"
 	if fc.Negative {
-		return "!" + fc.Text()
+		return "!" + call
 	}
-
-	return fc.Text()
+	return call
 }
 
 // BareTag is a tag with no value, such as "c" or "!c" in {c, !d}. A template
