@@ -45,6 +45,15 @@ func Test_Filter_CallTermKeepsItsSourceSpelling(t *testing.T) {
 	assert.Equal(t, "exists(tag)", last.Call.Text())
 }
 
+func TestFilterCallEdits(t *testing.T) {
+	mq, err := NewMetricQueryParser().Parse("sum:m{exists(host)}")
+	require.NoError(t, err)
+	call := mq.Query.Filters.Left.Call
+	call.Arg, call.Negative = "service", true
+	assert.Equal(t, "sum:m{!exists(service)}", mq.String())
+	assert.Equal(t, "exists(host)", call.Text())
+}
+
 // Test_Filter_CallTermOutsideThePlainFormIsRefused checks that a call term is
 // refused unless it is exists(tag) with a plain tag key on one line: the
 // parser can then give back the call byte for byte, and it never reads two

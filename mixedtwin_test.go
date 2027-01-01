@@ -1,6 +1,7 @@
 package ddqp
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,6 +36,16 @@ func Test_MayHaveMixedKeywordCoversTheTwin(t *testing.T) {
 			assert.True(t, mayHaveMixedKeyword(query), query)
 		}
 	}
+}
+
+func TestUpperTwinSkipsOnlyCallSpans(t *testing.T) {
+	const query = "max(a{exists(Or) And x:y}, b{x:y Or exists(Not) And z:w})"
+	ast, err := NewMetricExpressionParser().Parse(query)
+	require.NoError(t, err)
+	twin, mixed, err := upperTwin(query, callSpans(reflect.ValueOf(ast)))
+	require.NoError(t, err)
+	assert.True(t, mixed)
+	assert.Equal(t, "max(a{exists(Or) AND x:y}, b{x:y OR exists(Not) AND z:w})", twin)
 }
 
 // Test_UpperTwinThatCannotBeBuiltIsRefused checks that the twin check fails

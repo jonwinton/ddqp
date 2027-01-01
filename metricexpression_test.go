@@ -173,13 +173,10 @@ func Test_MetricExpressionFormula(t *testing.T) {
 	parser := newMetricExpressionParser()
 
 	tests := []struct {
-		name             string
-		query            string
-		formula          string // Expected formula or empty if we don't care about exact mapping
-		expressions      map[string]string
-		wantErr          bool
-		printAST         bool // For debugging, can opt in to print AST
-		skipFormulaCheck bool // Skip formula assertion for cases where map ordering matters
+		name        string
+		query       string
+		formula     string
+		expressions map[string]string
 	}{
 		{
 			name:    "addition formula",
@@ -189,8 +186,6 @@ func Test_MetricExpressionFormula(t *testing.T) {
 				"a": "sum:metric.name{foo:bar}",
 				"b": "sum:metric.name_two{foo:bar, baz:bang}",
 			},
-			wantErr:  false,
-			printAST: false,
 		},
 		{
 			name:    "addition and division formula",
@@ -201,9 +196,6 @@ func Test_MetricExpressionFormula(t *testing.T) {
 				"b": "sum:metric.name_two{foo:bar}",
 				"c": "sum:metric.name_three{*}",
 			},
-			wantErr:          false,
-			printAST:         false,
-			skipFormulaCheck: true,
 		},
 		{
 			name:    "calculate percent",
@@ -213,46 +205,16 @@ func Test_MetricExpressionFormula(t *testing.T) {
 				"a": "sum:metric.name{foo:bar}",
 				"b": "sum:metric.name_two{foo:bar}",
 			},
-			wantErr:          false,
-			printAST:         true,
-			skipFormulaCheck: true,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ast, err := parser.ParseString("", tt.query)
-			if (err != nil) != tt.wantErr {
-				require.NoError(t, err)
-			}
+			require.NoError(t, err)
 
 			expr := NewMetricExpressionFormula(ast)
-			if !tt.skipFormulaCheck {
-				assert.Equal(t, tt.formula, expr.Formula)
-			}
-			// For expressions, we should check content equality as the key assignment could vary
-			expressionsEqual := true
-			if len(expr.Expressions) != len(tt.expressions) {
-				expressionsEqual = false
-			} else {
-				// Check if all expected expressions exist in result
-				for _, expectedVal := range tt.expressions {
-					found := false
-					for _, actualVal := range expr.Expressions {
-						if expectedVal == actualVal {
-							found = true
-							break
-						}
-					}
-					if !found {
-						expressionsEqual = false
-						break
-					}
-				}
-			}
-			if !expressionsEqual {
-				t.Logf("Expected expressions: %v\nActual expressions: %v", tt.expressions, expr.Expressions)
-			}
-			assert.True(t, expressionsEqual, "Expressions maps should contain the same values (might have different keys)")
+			assert.Equal(t, tt.formula, expr.Formula)
+			assert.Equal(t, tt.expressions, expr.Expressions)
 		})
 	}
 }

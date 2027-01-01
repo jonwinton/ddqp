@@ -82,7 +82,7 @@ func isASCIILetter(c byte) bool {
 // span is a range of byte offsets in the query, start included and end not.
 type span struct{ start, end int }
 
-// callSpans returns the source range of every call term in the tree. A word
+// callSpans visits grammar fields and slice elements in source order. A word
 // inside a call is an argument, never a keyword.
 func callSpans(v reflect.Value) []span {
 	var spans []span
@@ -109,7 +109,8 @@ func upperTwin(query string, skip []span) (twin string, mixed bool, err error) {
 		return "", false, ErrAmbiguousKeyword
 	}
 	punct, closeTok := lexDef.syms.punct, lexDef.syms.closeTok
-	var toks []lexer.Token
+	out := []byte(query)
+	depth := 0
 	for {
 		tok, err := lx.Next()
 		if err != nil {
@@ -118,17 +119,18 @@ func upperTwin(query string, skip []span) (twin string, mixed bool, err error) {
 		if tok.EOF() {
 			break
 		}
-		toks = append(toks, tok)
-	}
-	out := []byte(query)
-	depth := 0
-	for _, tok := range toks {
+		for len(skip) > 0 && skip[0].end <= tok.Pos.Offset {
+			skip = skip[1:]
+		}
+		if len(skip) > 0 && skip[0].start <= tok.Pos.Offset {
+			continue
+		}
 		switch {
 		case tok.Type == punct && tok.Value == "{":
 			depth++
 		case tok.Type == closeTok && tok.Value == "}" && depth > 0:
 			depth--
-		case depth > 0 && isMixedKeyword(tok.Value) && !inSpans(tok.Pos.Offset, skip):
+		case depth > 0 && isMixedKeyword(tok.Value):
 			end := tok.Pos.Offset + len(tok.Value)
 			if tok.Pos.Offset < 0 || end > len(out) || string(out[tok.Pos.Offset:end]) != tok.Value {
 				return "", false, ErrAmbiguousKeyword
@@ -142,15 +144,6 @@ func upperTwin(query string, skip []span) (twin string, mixed bool, err error) {
 
 // buildTwin is upperTwin; a test replaces it to force a twin that cannot be built.
 var buildTwin = upperTwin
-
-func inSpans(offset int, spans []span) bool {
-	for _, s := range spans {
-		if offset >= s.start && offset < s.end {
-			return true
-		}
-	}
-	return false
-}
 
 // parseKeywordSafe parses query with parser. A query with no word that could be
 // a keyword in mixed case skips the twin step and costs no second lex. When the
