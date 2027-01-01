@@ -313,7 +313,7 @@ func (l *colonWordLexer) joinsDot(dot, next lexer.Token) bool {
 
 // splitNumber cuts a number off the front of a word that glues it to an
 // operator, as in the "1000*1000" of "(a{*})*1000*1000": an Ident may contain
-// "*" and "/", so the lexer reads the whole run as one word. The number is
+// "*", "/" and "-", so the lexer reads the whole run as one word. The number is
 // returned, and the operator and the rest go back to be read again. Any other
 // word, metric name or literal argument is returned as it is.
 func (l *colonWordLexer) splitNumber(tok lexer.Token) lexer.Token {
@@ -330,7 +330,7 @@ func (l *colonWordLexer) splitNumber(tok lexer.Token) lexer.Token {
 			end = frac
 		}
 	}
-	if end == 0 || end >= len(tok.Value) || !strings.ContainsRune("*/", rune(tok.Value[end])) {
+	if end == 0 || end >= len(tok.Value) || !strings.ContainsRune("*/-", rune(tok.Value[end])) {
 		return tok
 	}
 	if l.keepsNumberWord(tok) {
