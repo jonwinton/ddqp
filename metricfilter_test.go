@@ -457,9 +457,11 @@ func Test_MetricMonitorFilter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ast, err := parser.ParseString("", tt.query)
-			if (err != nil) != tt.wantErr {
-				require.NoError(t, err)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
 			}
+			require.NoError(t, err)
 
 			if tt.printAST {
 				repr.Println(ast)

@@ -114,10 +114,13 @@ func Test_GenericParser_Parse(t *testing.T) {
 		},
 		// Simple failing example. Guaranteed to fail because missing the aggregator
 		{
-			name:     "fail due to no aggregator",
-			query:    "namespace.metric.name{foo:bar, baz:bang} by {foo,bar}",
-			wantErr:  true,
-			printAST: false,
+			name:  "metric without an aggregator",
+			query: "namespace.metric.name{foo:bar, baz:bang} by {foo,bar}",
+		},
+		{
+			name:    "missing right operand",
+			query:   "sum:m{*} +",
+			wantErr: true,
 		},
 		{
 			name:     "filter by asterisk",
@@ -286,19 +289,18 @@ func Test_GenericParser_Parse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			ast, err := parser.Parse(tt.query)
-			if (err != nil) != tt.wantErr {
-				require.NoError(t, err)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
 			}
+			require.NoError(t, err)
 
 			if tt.printAST {
 				repr.Println(ast)
 			}
 
-			// Check to make sure we're able to restringify
-			if !tt.wantErr {
-				want, got := sanitizeWantAndGot(tt.query, ast.String())
-				assert.Equal(t, want, got)
-			}
+			want, got := sanitizeWantAndGot(tt.query, ast.String())
+			assert.Equal(t, want, got)
 		})
 	}
 }
