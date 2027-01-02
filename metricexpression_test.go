@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/alecthomas/participle/v2"
-	"github.com/alecthomas/repr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,136 +19,114 @@ func Test_MetricExpressionCanParse(t *testing.T) {
 	parser := newMetricExpressionParser()
 
 	tests := []struct {
-		name     string
-		query    string
-		wantErr  bool
-		printAST bool // For debugging, can opt in to print AST
+		name    string
+		query   string
+		wantErr bool
 	}{
 		{
-			name:     "addition",
-			query:    "sum:metric.name{foo:bar} + sum:metric.name_two{foo:bar}",
-			wantErr:  false,
-			printAST: false,
+			name:    "addition",
+			query:   "sum:metric.name{foo:bar} + sum:metric.name_two{foo:bar}",
+			wantErr: false,
 		},
 		{
-			name:     "tag values with colons",
-			query:    "sum:app.requests{url:https://example.com/a} / sum:app.requests{step:job::retry}",
-			wantErr:  false,
-			printAST: false,
+			name:    "tag values with colons",
+			query:   "sum:app.requests{url:https://example.com/a} / sum:app.requests{step:job::retry}",
+			wantErr: false,
 		},
 		{
-			name:     "bare tags",
-			query:    "sum:app.errors{!c} / sum:app.requests{c}",
-			wantErr:  false,
-			printAST: false,
+			name:    "bare tags",
+			query:   "sum:app.errors{!c} / sum:app.requests{c}",
+			wantErr: false,
 		},
 		{
-			name:     "function with keyword arguments",
-			query:    "anomalies(avg:app.requests{*}, basic, 2, direction=both, interval=60) / sum:app.requests{*}",
-			wantErr:  false,
-			printAST: false,
+			name:    "function with keyword arguments",
+			query:   "anomalies(avg:app.requests{*}, basic, 2, direction=both, interval=60) / sum:app.requests{*}",
+			wantErr: false,
 		},
 		{
-			name:     "metric names and tag values starting with rem",
-			query:    "sum:remote.cpu{method:removeitem} / sum:remote.memory{*}",
-			wantErr:  false,
-			printAST: false,
+			name:    "metric names and tag values starting with rem",
+			query:   "sum:remote.cpu{method:removeitem} / sum:remote.memory{*}",
+			wantErr: false,
 		},
 		{
-			name:     "subtraction",
-			query:    "sum:metric.name{foo:bar} - sum:metric.name_two{foo:bar} - 0.1",
-			wantErr:  false,
-			printAST: false,
+			name:    "subtraction",
+			query:   "sum:metric.name{foo:bar} - sum:metric.name_two{foo:bar} - 0.1",
+			wantErr: false,
 		},
 		{
-			name:     "multiplication",
-			query:    "sum:metric.name{foo:bar} * sum:metric.name_two{foo:bar}",
-			wantErr:  false,
-			printAST: false,
+			name:    "multiplication",
+			query:   "sum:metric.name{foo:bar} * sum:metric.name_two{foo:bar}",
+			wantErr: false,
 		},
 		{
-			name:     "division",
-			query:    "sum:metric.name{foo:bar} / sum:metric.name_two{foo:bar}",
-			wantErr:  false,
-			printAST: false,
+			name:    "division",
+			query:   "sum:metric.name{foo:bar} / sum:metric.name_two{foo:bar}",
+			wantErr: false,
 		},
 		{
-			name:     "parens",
-			query:    "(sum:metric.name{foo:bar} - sum:metric.name_two{foo:bar}) / sum:metric.name_two{foo:bar}",
-			wantErr:  false,
-			printAST: false,
+			name:    "parens",
+			query:   "(sum:metric.name{foo:bar} - sum:metric.name_two{foo:bar}) / sum:metric.name_two{foo:bar}",
+			wantErr: false,
 		},
 		{
-			name:     "filters with slashes",
-			query:    "sum:metric.name{foo:bar/hello} / sum:metric.name_two{foo:bar}",
-			wantErr:  false,
-			printAST: false,
+			name:    "filters with slashes",
+			query:   "sum:metric.name{foo:bar/hello} / sum:metric.name_two{foo:bar}",
+			wantErr: false,
 		},
 		{
-			name:     "parens division with int multiplication",
-			query:    "(sum:metric.name{foo:bar/hello} / sum:metric.name_two{baz:bang}) / 100",
-			wantErr:  false,
-			printAST: false,
+			name:    "parens division with int multiplication",
+			query:   "(sum:metric.name{foo:bar/hello} / sum:metric.name_two{baz:bang}) / 100",
+			wantErr: false,
 		},
 		{
-			name:     "complex expression with multiple operators",
-			query:    "sum:metric.name{foo:bar} * sum:metric.name_two{foo:bar} + sum:metric.name_three{foo:bar} - 50",
-			wantErr:  false,
-			printAST: false,
+			name:    "complex expression with multiple operators",
+			query:   "sum:metric.name{foo:bar} * sum:metric.name_two{foo:bar} + sum:metric.name_three{foo:bar} - 50",
+			wantErr: false,
 		},
 		{
-			name:     "nested parentheses",
-			query:    "(sum:metric.name{foo:bar} - (sum:metric.name_two{foo:bar} * 2)) / 10",
-			wantErr:  false,
-			printAST: false,
+			name:    "nested parentheses",
+			query:   "(sum:metric.name{foo:bar} - (sum:metric.name_two{foo:bar} * 2)) / 10",
+			wantErr: false,
 		},
 		{
-			name:     "complex filters in expression",
-			query:    "sum:metric.name{env:prod AND service:api} - sum:metric.name{env:staging AND service:api}",
-			wantErr:  false,
-			printAST: false,
+			name:    "complex filters in expression",
+			query:   "sum:metric.name{env:prod AND service:api} - sum:metric.name{env:staging AND service:api}",
+			wantErr: false,
 		},
 		{
-			name:     "multiple arithmetic operations with constants",
-			query:    "sum:metric.name{*} * 2",
-			wantErr:  false,
-			printAST: false,
+			name:    "multiple arithmetic operations with constants",
+			query:   "sum:metric.name{*} * 2",
+			wantErr: false,
 		},
 		{
-			name:     "expression with grouping in metrics",
-			query:    "sum:metric.name{foo:bar} / sum:metric.name_two{foo:bar}",
-			wantErr:  false,
-			printAST: false,
+			name:    "expression with grouping in metrics",
+			query:   "sum:metric.name{foo:bar} / sum:metric.name_two{foo:bar}",
+			wantErr: false,
 		},
 		{
-			name:     "expression with numeric values in filters",
-			query:    "sum:metric.name{code:200} / sum:metric.name_two{code:200}",
-			wantErr:  false,
-			printAST: false,
+			name:    "expression with numeric values in filters",
+			query:   "sum:metric.name{code:200} / sum:metric.name_two{code:200}",
+			wantErr: false,
 		},
 		{
-			name:     "math expression in the metric query",
-			query:    "sum:metric.name{foo:bar} * 100",
-			wantErr:  false,
-			printAST: false,
+			name:    "math expression in the metric query",
+			query:   "sum:metric.name{foo:bar} * 100",
+			wantErr: false,
 		},
 		{
-			name:     "multiple math expressions in the metric query",
-			query:    "max:metric.name{foo:bar} * 1000 * 1000 * 10",
-			wantErr:  false,
-			printAST: false,
+			name:    "multiple math expressions in the metric query",
+			query:   "max:metric.name{foo:bar} * 1000 * 1000 * 10",
+			wantErr: false,
 		},
 		{
-			name:     "multiple math expressions in the metric query with grouping and other math expressions",
-			query:    "max:metric.name{foo:bar} / (1000 * 1000) + (10 - 10)",
-			wantErr:  false,
-			printAST: false,
+			name:    "multiple math expressions in the metric query with grouping and other math expressions",
+			query:   "max:metric.name{foo:bar} / (1000 * 1000) + (10 - 10)",
+			wantErr: false,
 		},
 		{
-			name:     "multiple queries with math expressions in the metric query with grouping and other math expressions",
-			query:    "(max:metric.name{foo:bar} / (1000 * 1000) + (10 - 10)) + (sum:metric.name{foo:bar} * 1000)",
-			wantErr:  false,
-			printAST: false,
+			name:    "multiple queries with math expressions in the metric query with grouping and other math expressions",
+			query:   "(max:metric.name{foo:bar} / (1000 * 1000) + (10 - 10)) + (sum:metric.name{foo:bar} * 1000)",
+			wantErr: false,
 		},
 	}
 	for _, tt := range tests {
@@ -160,10 +137,6 @@ func Test_MetricExpressionCanParse(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-
-			if tt.printAST {
-				repr.Println(ast)
-			}
 
 			// Assert equal stingification
 			assert.Equal(t, tt.query, ast.String())
