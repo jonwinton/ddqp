@@ -32,7 +32,9 @@ jobs:
           # Generate changelog for this release only
           git-cliff --config cliff.toml -t "$TAG_NAME" > release_notes.md
 
-          # Update the GitHub release with the generated notes
-          gh release create "$TAG_NAME" --latest --notes-file release_notes.md
+          # A hyphen in build metadata (after '+') is not a prerelease marker.
+          prerelease=false
+          [[ ${TAG_NAME%%+*} == *-* ]] && prerelease=true
+          gh release create "$TAG_NAME" --prerelease="$prerelease" --notes-file release_notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
