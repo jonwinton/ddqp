@@ -84,7 +84,7 @@ Common scopes for this project:
 ## Enforcing the Convention
 
 This project enforces conventional commits through:
-- **PR Title Validation** - GitHub Actions validates PR titles follow the format
+- **PR title validation** - Unlike individual commits, PR titles require a scope. Use `type(scope): description`, for example `fix(parser): preserve quoted values`. The subject must not start with an uppercase letter.
 - **svu** - Semantic version detection validates commits during release
 
 Individual developers can optionally set up local tooling:

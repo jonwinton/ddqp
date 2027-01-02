@@ -111,20 +111,16 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 - Semantic versioning based on commit types
 - Better collaboration and git history
 
-**PR titles are validated by CI** to ensure they follow the format.
+CI requires a scope in PR titles and rejects subjects that start with an uppercase letter.
 
 See [COMMIT_CONVENTION.md](.github/COMMIT_CONVENTION.md) for detailed guidelines.
 
-**Quick reference:**
+**Example PR titles:**
 
-```bash
-feat: add new feature
-fix: bug fix
-docs: documentation changes
-test: add or update tests
-refactor: code refactoring
-perf: performance improvements
-chore: maintenance tasks
+```text
+feat(filter): accept regex values
+fix(parser): preserve quoted values
+chore(ci): verify the lint configuration
 ```
 
 ### Releases

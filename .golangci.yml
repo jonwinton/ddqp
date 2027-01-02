@@ -4,13 +4,11 @@ run:
   tests: true
 
 linters:
-  disable-all: true
+  default: none
   enable:
     - errcheck
     - ineffassign
     - staticcheck
-  disable:
-    - govet
 
 formatters:
   enable:
@@ -18,12 +16,3 @@ formatters:
     - gofumpt
     - goimports
     - gci
-
-linters-settings:
-  exhaustive:
-    default-signifies-exhaustive: true
-
-issues:
-  exclude:
-    - "bad syntax for struct tag key"
-    - "bad syntax for struct tag pair"
